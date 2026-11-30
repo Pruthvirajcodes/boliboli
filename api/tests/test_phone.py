@@ -268,3 +268,29 @@ async def test_a_stopped_call_is_hung_up_before_the_dialer_lets_go(
         ("failed", "Stopped")
     ]
     assert phone.CALLS == {}
+
+
+@pytest.mark.anyio
+async def test_shutdown_hangs_up_every_open_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hung: list[str] = []
+
+    async def hang_up_line(self: phone.LiveCall) -> None:
+        hung.append(self.call_id)
+
+    monkeypatch.setattr(phone.LiveCall, "hang_up_line", hang_up_line)
+    thread = Thread()
+    open_call = live_call(thread)
+    open_call.connect()
+    over = live_call(Thread())
+    over.call_id = "over"
+    phone.CALLS["over"] = over
+    over.finish("answered")
+    await phone.hang_up_all()
+    assert hung == [open_call.call_id]
+    assert [(e.outcome, e.reason) for e in of(thread, CallEnded)] == [
+        ("failed", "Stopped")
+    ]
+    await phone.hang_up_all()  # nothing open now
+    assert hung == [open_call.call_id]

@@ -492,3 +492,16 @@ async def test_a_finished_thread_is_left_alone_by_the_sweep(
     await thread.task
     runner.sweep(time.monotonic() + 10_000)
     assert of(thread, Answer) and of(thread, MasterSaid)[-1].text != threads.STOPPED
+
+
+@pytest.mark.anyio
+async def test_shutdown_stops_every_turn_and_waits_for_the_hang_ups(
+    runner: Runner, phone: Phone, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use(monkeypatch, Master([call(brief=brief()), call(brief=brief("crocin"))]))
+    phone.hold = asyncio.Event()
+    one, two = runner.start("dolo 650 in HSR"), runner.start("crocin in HSR")
+    await until(lambda: len(phone.calls) == 6)
+    await runner.shutdown()
+    assert len(phone.hung_up) == 6 and not one.busy and not two.busy
+    await runner.shutdown()  # nothing left: a no-op

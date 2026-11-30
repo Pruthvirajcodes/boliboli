@@ -158,6 +158,13 @@ class Runner:
         task.cancel()
         return True
 
+    async def shutdown(self) -> None:
+        """Stops every turn and waits for each to hang up its calls."""
+        tasks = [t for t in self._tasks if not t.done()]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
     def sweep(self, now: float | None = None) -> None:
         """Stops turns nobody is watching any more: shops aren't phoned for a
         customer who closed the page."""

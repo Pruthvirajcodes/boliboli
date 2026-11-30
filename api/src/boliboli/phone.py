@@ -248,6 +248,20 @@ class LiveCall:
             self.say(speaker, said, english, n)
 
 
+async def hang_up_all() -> None:
+    """On shutdown: no shopkeeper is left on a line the app has walked away from."""
+    calls = [c for c in CALLS.values() if not c.finished]
+    if not calls:
+        return
+    log.warning("hanging up %s open calls", len(calls))
+    async with aiohttp.ClientSession() as session:
+        for call in calls:
+            call.session = session  # the call's own may already be closed
+        await asyncio.gather(*(c.hang_up_now() for c in calls), return_exceptions=True)
+    for call in calls:
+        call.finish(call.outcome or "failed", "Stopped")
+
+
 LINE_HEADLINE: dict[Outcome, str] = {
     "busy": "Line busy",
     "no_answer": "No answer",

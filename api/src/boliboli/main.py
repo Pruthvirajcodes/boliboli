@@ -47,6 +47,10 @@ async def lifespan(_: FastAPI):
         yield
     finally:
         watch.cancel()
+        # Shutting down mid-call: stop every turn (each hangs up its own calls),
+        # then close any line that is somehow still open
+        await runner.shutdown()
+        await phone.hang_up_all()
 
 
 app = FastAPI(title="BoliBoli API", version="0.2.0", lifespan=lifespan)
