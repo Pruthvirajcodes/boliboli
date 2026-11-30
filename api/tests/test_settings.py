@@ -1,7 +1,6 @@
 from boliboli.settings import Settings
 
-LIVE = {
-    "mode": "live",
+KEYS = {
     "sarvam_api_key": "k",
     "plivo_auth_id": "id",
     "plivo_auth_token": "t",
@@ -11,23 +10,30 @@ LIVE = {
 
 
 def settings(**values: object) -> Settings:
-    """Live settings built by hand, so no .env on this machine leaks into the test."""
-    return Settings(_env_file=None).model_copy(update={**LIVE, **values})
+    """Settings built by hand, so no .env on this machine leaks into the test."""
+    return Settings(_env_file=None).model_copy(update={**KEYS, **values})
 
 
-def test_with_no_keys_everything_is_simulated() -> None:
+def test_with_no_keys_the_app_is_not_ready_and_says_what_is_missing() -> None:
     bare = Settings(_env_file=None)
-    assert bare.mode == "sim" and bare.simulated
+    assert not bare.ready
+    assert bare.missing_keys() == [
+        "SARVAM_API_KEY",
+        "PLIVO_AUTH_ID",
+        "PLIVO_AUTH_TOKEN",
+        "PLIVO_FROM_NUMBER",
+        "PUBLIC_URL",
+        "TEST_SHOPS",
+    ]
     assert not bare.dial_real_shops  # real shops are never dialled by default
 
 
-def test_live_mode_needs_someone_to_phone() -> None:
-    assert settings().missing_live_keys() == ["TEST_SHOPS"]
-    assert settings().simulated  # so it falls back to scripted calls
+def test_it_needs_someone_to_phone() -> None:
+    assert settings().missing_keys() == ["TEST_SHOPS"] and not settings().ready
     ready = settings(test_shops="+919800000001:hi:Shop")
-    assert ready.missing_live_keys() == [] and not ready.simulated
+    assert ready.missing_keys() == [] and ready.ready
 
 
 def test_dialling_real_shops_needs_a_way_to_find_them() -> None:
-    assert settings(dial_real_shops=True).missing_live_keys() == ["APIFY_TOKEN"]
-    assert settings(dial_real_shops=True, apify_token="a").missing_live_keys() == []
+    assert settings(dial_real_shops=True).missing_keys() == ["APIFY_TOKEN"]
+    assert settings(dial_real_shops=True, apify_token="a").ready

@@ -1,21 +1,147 @@
-"""The whole SIM demo over the real HTTP and WebSocket routes, sped up."""
+"""The HTTP and WebSocket routes around a thread, with the master agent, the shops
+and the phone all faked: no keys, no network, no calls."""
 
+import asyncio
 from collections.abc import Iterator
+from datetime import timedelta
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from boliboli import main, scripted
+from boliboli import main, master, threads
+from boliboli.models import (
+    Answer,
+    Brief,
+    CachedResult,
+    CallConnected,
+    CallEnded,
+    CallLine,
+    CallRecord,
+    CallSummary,
+    Shop,
+    TranscriptLine,
+)
+from boliboli.settings import settings
+from boliboli.store import Store
+from boliboli.threads import Found, Runner, Thread
 
-ASK = "single room PG in Koramangala under 14k"
+ASK = "dolo 650 in Indiranagar"
+BRIEF = Brief(
+    title="Dolo 650",
+    item="dolo 650",
+    call="pharmacy",
+    area="Indiranagar",
+    city="Bengaluru",
+    goal="in stock, and the price per strip",
+    emphasis=["dolo 650", "Indiranagar"],
+)
+
+
+class Shops:
+    async def find(self, brief: Brief) -> Found:
+        shops = [
+            Shop(
+                id=f"s{i}",
+                name=f"Pharmacy {i}",
+                phone=f"+9198000000{i:02}",
+                area=brief.area,
+                language="kn",
+                source="maps",
+            )
+            for i in range(4)
+        ]
+        return Found(shops, "Found 4 pharmacy places near Indiranagar on Google Maps.")
+
+
+class Phone:
+    """Every shop picks up, says one line and answers. `hold` keeps calls open."""
+
+    def __init__(self) -> None:
+        self.hold: asyncio.Event | None = None
+
+    async def call(
+        self, thread: Thread, brief: Brief, record: CallRecord
+    ) -> CallSummary:
+        thread.emit(CallConnected(call_id=record.call_id))
+        said = ("vendor", "ಇದೆ, ಮೂವತ್ತು ರೂಪಾಯಿ.", "Yes, thirty rupees.")
+        record.lines.append(
+            TranscriptLine(speaker="vendor", said=said[1], said_en=said[2])
+        )
+        thread.emit(
+            CallLine(
+                call_id=record.call_id,
+                speaker="vendor",
+                said=said[1],
+                said_en=said[2],
+                n=0,
+            )
+        )
+        if self.hold:
+            await self.hold.wait()
+        thread.emit(CallEnded(call_id=record.call_id, outcome="answered", seconds=9))
+        return CallSummary(outcome="answered", headline="In stock, ₹30 a strip")
+
+
+class Master:
+    """Asks one question first, then phones shops for two rounds and answers."""
+
+    async def read(self, _s: Any, ctx: master.Context, text: str) -> master.Read:
+        if not ctx.said:
+            return master.Read(
+                action="ask", say="Before I call:", questions=["How many strips?"]
+            )
+        return master.Read(action="call", brief=BRIEF, more="other shops" in text)
+
+    async def decide(
+        self, _s: Any, _b: Brief, _r: list[CallRecord], round_no: int, _left: int
+    ) -> master.Decision:
+        return master.Decision(finish=round_no >= 2, thinking="Trying more.")
+
+    async def answer(
+        self,
+        _s: Any,
+        _b: Brief,
+        turn: int,
+        records: list[CallRecord],
+        _cached: list[CachedResult],
+    ) -> Answer:
+        return Answer(turn=turn, lead=f"{len(records)} shops answered.")
 
 
 @pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
-    monkeypatch.setattr(scripted, "TIME_SCALE", 0.02)
-    with TestClient(main.app) as c:  # startup resets the SIM data
+def phone() -> Phone:
+    return Phone()
+
+
+@pytest.fixture
+def client(monkeypatch: pytest.MonkeyPatch, phone: Phone) -> Iterator[TestClient]:
+    """The app with every key "set" and nothing real behind it."""
+    for key in (
+        "sarvam_api_key",
+        "plivo_auth_id",
+        "plivo_auth_token",
+        "plivo_from_number",
+        "public_url",
+        "test_shops",
+    ):
+        monkeypatch.setattr(settings, key, "x")
+    monkeypatch.setattr(settings, "calls_per_round", 2)
+    fake = Master()
+    for name in ("read", "decide", "answer"):
+        monkeypatch.setattr(threads.master, name, getattr(fake, name))
+    store = Store(ask_cooldown=timedelta(hours=24))
+    monkeypatch.setattr(main, "runner", Runner(store, Shops(), phone, ai=False))
+    with TestClient(main.app) as c:
+        yield c
+
+
+@pytest.fixture
+def no_keys(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    for key in ("sarvam_api_key", "plivo_auth_id", "test_shops", "apify_token"):
+        monkeypatch.setattr(settings, key, "")
+    with TestClient(main.app) as c:
         yield c
 
 
@@ -38,28 +164,25 @@ def test_a_request_is_asked_about_called_in_rounds_and_answered(
         first = until_done(ws, 1)
         assert first[0] == {"type": "user", "turn": 1, "text": ASK}
         question = of(first, "master")[-1]
-        assert question["kind"] == "question" and 1 <= len(question["questions"]) <= 3
+        assert question["kind"] == "question" and question["questions"]
         assert first[-1]["waiting"] and of(first, "call_started") == []
 
-        said = {"text": "with food, for a working man, moving in next week"}
-        r = client.post(f"/api/threads/{thread_id}/messages", json=said)
+        r = client.post(f"/api/threads/{thread_id}/messages", json={"text": "two"})
         assert r.json() == {"ok": True}
         second = until_done(ws, 2)
 
-    assert len(of(second, "round_started")) >= 2
+    assert of(second, "understood")[0]["emphasis"] == ["dolo 650", "Indiranagar"]
+    assert [e["calls"] for e in of(second, "round_started")] == [2, 2]
     started = of(second, "call_started")
-    assert len(started) >= 4 and all(e["turn"] == 2 for e in started)
+    assert len(started) == 4 and all(e["turn"] == 2 for e in started)
     assert any(e["kind"] == "thinking" for e in of(second, "master"))
     # Every call ends and collapses into a summary; lines carry their place
     ids = {e["call_id"] for e in started}
     assert {e["call_id"] for e in of(second, "call_ended")} == ids
     assert {e["call_id"] for e in of(second, "call_summary")} == ids
-    assert of(second, "line") and all(e["n"] is not None for e in of(second, "line"))
-    assert len({e["outcome"] for e in of(second, "call_ended")}) >= 2
-    answer = of(second, "answer")[-1]
-    assert answer["lead"] and answer["items"]
-    assert {i["ref"] for i in answer["items"]} <= ids
-    assert second[-1]["waiting"] in (True, False)
+    assert all(e["n"] == 0 for e in of(second, "line"))
+    assert of(second, "answer")[-1]["lead"] == "4 shops answered."
+    assert second[-1] == {"type": "done", "turn": 2, "waiting": False}
 
     # Anyone who connects later gets the whole thread again
     with client.websocket_connect(f"/ws/threads/{thread_id}") as ws:
@@ -67,30 +190,19 @@ def test_a_request_is_asked_about_called_in_rounds_and_answered(
     assert replay == first + second
 
 
-def test_just_call_skips_the_questions(client: TestClient) -> None:
+def test_the_thread_continues_and_runs_out_of_shops_honestly(
+    client: TestClient,
+) -> None:
     thread_id = client.post("/api/threads", json={"text": ASK}).json()["thread_id"]
     with client.websocket_connect(f"/ws/threads/{thread_id}") as ws:
         until_done(ws, 1)
-        client.post(f"/api/threads/{thread_id}/messages", json={"text": "just call"})
-        events = until_done(ws, 2)
-    assert of(events, "call_started") and of(events, "answer")
-
-
-def test_the_thread_continues_with_try_other_shops(client: TestClient) -> None:
-    thread_id = client.post("/api/threads", json={"text": ASK}).json()["thread_id"]
-    with client.websocket_connect(f"/ws/threads/{thread_id}") as ws:
-        until_done(ws, 1)
-        client.post(f"/api/threads/{thread_id}/messages", json={"text": "just call"})
-        before = {e["shop"]["id"] for e in of(until_done(ws, 2), "call_started")}
-        client.post(
-            f"/api/threads/{thread_id}/messages",
-            json={"text": "not happy, try other shops"},
-        )
+        client.post(f"/api/threads/{thread_id}/messages", json={"text": "two"})
+        until_done(ws, 2)
+        said = {"text": "not happy, try other shops"}
+        client.post(f"/api/threads/{thread_id}/messages", json=said)
         third = until_done(ws, 3)
-    assert third[-1] == {"type": "done", "turn": 3, "waiting": third[-1]["waiting"]}
-    again = {e["shop"]["id"] for e in of(third, "call_started")}
-    assert not (again & before) or not again  # new shops, or an honest "none left"
-    assert of(third, "answer") or of(third, "master")
+    assert of(third, "call_started") == []  # all four were phoned already
+    assert "every shop" in of(third, "master")[-1]["text"]
 
 
 def test_unknown_threads_and_empty_messages(client: TestClient) -> None:
@@ -108,54 +220,37 @@ def test_unknown_threads_and_empty_messages(client: TestClient) -> None:
 
 
 def test_a_message_is_refused_while_the_last_one_is_being_worked_on(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, phone: Phone
 ) -> None:
-    monkeypatch.setattr(scripted, "TIME_SCALE", 1.0)
+    phone.hold = asyncio.Event()  # the calls stay open
     thread_id = client.post("/api/threads", json={"text": ASK}).json()["thread_id"]
     with client.websocket_connect(f"/ws/threads/{thread_id}") as ws:
         until_done(ws, 1)
         url = f"/api/threads/{thread_id}/messages"
-        assert client.post(url, json={"text": "just call"}).status_code == 200
+        assert client.post(url, json={"text": "two"}).status_code == 200
         assert client.post(url, json={"text": "hello?"}).status_code == 409
 
 
-def test_health_says_calls_are_simulated_and_clips_are_served(
-    client: TestClient,
+def test_without_keys_the_app_starts_and_refuses_requests_clearly(
+    no_keys: TestClient,
 ) -> None:
-    health = client.get("/api/health").json()
-    assert health["simulated"] and health["mode"] == "sim"
+    health = no_keys.get("/api/health").json()
+    assert health["ok"] and not health["ready"]
+    assert "SARVAM_API_KEY" in health["missing_keys"]
     assert not health["dial_real_shops"]
-    assert client.post("/api/sim/reset").status_code == 200
-    r = client.get("/clips/kn-quote.m4a")
-    assert r.status_code == 200 and len(r.content) > 1000
+
+    r = no_keys.post("/api/threads", json={"text": ASK})
+    assert r.status_code == 503 and r.json() == {"detail": "API keys not set"}
+    assert main.runner.threads == {}  # nothing was started, nothing is faked
+    assert no_keys.post("/api/sim/reset").status_code == 404  # SIM mode is gone
 
 
-def test_answering_a_shops_question_calls_that_shop_back(client: TestClient) -> None:
+def test_a_thread_started_with_keys_refuses_messages_once_they_are_gone(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     thread_id = client.post("/api/threads", json={"text": ASK}).json()["thread_id"]
     with client.websocket_connect(f"/ws/threads/{thread_id}") as ws:
         until_done(ws, 1)
-        said = {"text": "with food, for a working man, moving in next week"}
-        client.post(f"/api/threads/{thread_id}/messages", json=said)
-        second = until_done(ws, 2)
-        asked = [
-            e
-            for e in of(second, "call_summary")
-            if e["summary"]["outcome"] == "needs_info"
-        ]
-        assert (
-            asked and second[-1]["waiting"]
-        )  # the shop's question is put to the customer
-        assert asked[0]["summary"]["question"] in (
-            of(second, "answer")[-1]["note"] or ""
-        )
-
-        client.post(f"/api/threads/{thread_id}/messages", json={"text": "six months"})
-        third = until_done(ws, 3)
-    stuck = next(
-        e for e in of(second, "call_started") if e["call_id"] == asked[0]["call_id"]
-    )
-    back = of(third, "call_started")
-    assert [(e["shop"]["id"], e["callback"]) for e in back] == [
-        (stuck["shop"]["id"], True)
-    ]
-    assert of(third, "call_summary")[-1]["summary"]["outcome"] == "answered"
+    monkeypatch.setattr(settings, "sarvam_api_key", "")
+    r = client.post(f"/api/threads/{thread_id}/messages", json={"text": "two"})
+    assert r.status_code == 503 and r.json()["detail"] == "API keys not set"

@@ -1,4 +1,4 @@
-"""Finding shops to phone in live mode.
+"""Finding shops to phone.
 
 Google Maps, through Apify's `compass/crawler-google-places` actor: we search for what
 to call ("pharmacy in Indiranagar") inside the city, keep the places that have a valid

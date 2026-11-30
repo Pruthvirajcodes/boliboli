@@ -36,7 +36,7 @@ def brief(item: str = "dolo 650") -> Brief:
     )
 
 
-def shop(i: int, source: str = "sim") -> Shop:
+def shop(i: int, source: str = "maps") -> Shop:
     return Shop.model_validate(
         {
             "id": f"s{i}",
@@ -50,7 +50,7 @@ def shop(i: int, source: str = "sim") -> Shop:
 
 
 class Shops:
-    def __init__(self, n: int = 20, source: str = "sim") -> None:
+    def __init__(self, n: int = 20, source: str = "maps") -> None:
         self.shops = [shop(i, source) for i in range(n)]
         self.asked = 0
 

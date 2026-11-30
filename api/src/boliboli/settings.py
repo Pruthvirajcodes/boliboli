@@ -1,28 +1,27 @@
 from pathlib import Path
-from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """Every key is optional. With none set, the app runs in SIM mode."""
+    """Every key is optional: with none set the app still starts and shows its home
+    screen, and refuses requests with a clear "API keys not set"."""
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    mode: Literal["sim", "live"] = "sim"
-    # The index and live clips. Docker mounts a volume here.
+    # Call results and recordings. Docker mounts a volume here.
     data_dir: Path = Path("data")
     sarvam_api_key: str = ""
     plivo_auth_id: str = ""
     plivo_auth_token: str = ""
     plivo_from_number: str = ""
     public_url: str = ""
-    # Finds shops on Google Maps (Apify). Without it, live mode only knows TEST_SHOPS.
+    # Finds shops on Google Maps (Apify). Without it, only TEST_SHOPS are known.
     apify_token: str = ""
-    # The safety switch. False: live mode still looks shops up, but phones only TEST_SHOPS.
+    # The safety switch. False: shops are still looked up, but only TEST_SHOPS are phoned.
     # True: it phones the numbers it found.
     dial_real_shops: bool = False
-    # Consenting test numbers live mode calls: "+91…:hi:Comfort Stay PG:pg,+91…:kn:Sri Lakshmi PG"
+    # Consenting test numbers to phone: "+91…:hi:Comfort Stay PG:pg,+91…:kn:Sri Lakshmi PG"
     # (an optional :category limits a number to requests of that kind)
     test_shops: str = ""
     # Shops phoned at once; the master agent reads the answers between rounds
@@ -30,8 +29,8 @@ class Settings(BaseSettings):
     # Skip a number asked the same question within this many hours (0 while testing)
     ask_cooldown_hours: float = 24
 
-    def missing_live_keys(self) -> list[str]:
-        """What live mode still needs. Someone to phone is either test numbers, or
+    def missing_keys(self) -> list[str]:
+        """What is still needed to phone anyone. Someone to phone is either test numbers, or
         permission to dial the shops Apify finds."""
         needed = {
             "SARVAM_API_KEY": self.sarvam_api_key,
@@ -48,9 +47,9 @@ class Settings(BaseSettings):
         return missing
 
     @property
-    def simulated(self) -> bool:
-        """Calls are scripted: SIM mode, or live mode without everything it needs."""
-        return self.mode == "sim" or bool(self.missing_live_keys())
+    def ready(self) -> bool:
+        """Everything needed to take a request and phone shops is set."""
+        return not self.missing_keys()
 
 
 settings = Settings()

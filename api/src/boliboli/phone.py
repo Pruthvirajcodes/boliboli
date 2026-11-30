@@ -1,10 +1,9 @@
-"""Live mode: real phone calls over Plivo.
+"""Real phone calls over Plivo.
 
 For each call: Plivo dials, answers into our <Stream>, and `pipeline.run_call` holds
 the conversation. Alongside it, the call's listener takes each line in order, shows it
 at once and again with its English. When the call ends, Sarvam reads the whole
-transcript and writes the summary. It emits the same events as SIM mode, so the app
-can't tell the difference.
+transcript and writes the summary.
 
 Who gets dialled is decided before this module (see discovery): it phones the shop
 it is handed and nothing else.

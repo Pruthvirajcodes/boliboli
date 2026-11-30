@@ -20,8 +20,8 @@ class Shop(BaseModel):
     phone: str
     area: str
     language: Language
-    # Where we know it from: scripted (SIM), a consenting test number, or Google Maps
-    source: Literal["sim", "test", "maps"] = "sim"
+    # Where we know it from: a consenting test number, or Google Maps
+    source: Literal["test", "maps"] = "test"
     rating: float | None = None
     address: str | None = None
 

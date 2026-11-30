@@ -1,9 +1,9 @@
 """Conversations. A thread holds everything said and done in one chat; the master
 agent runs each customer message as a turn: ask, phone shops in rounds, answer.
 
-Call workers (scripted in SIM mode, Pipecat over Plivo in live mode) sit behind
-`Dialer`; where shops come from sits behind `Finder`. Calls never hear about each
-other: one shop's price is never used on another shop.
+Call workers (Pipecat over Plivo) sit behind `Dialer`; where shops come from sits
+behind `Finder`. Calls never hear about each other: one shop's price is never used
+on another shop.
 """
 
 import asyncio

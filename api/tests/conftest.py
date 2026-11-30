@@ -1,10 +1,9 @@
-"""Tests run in SIM mode against a throwaway data folder, with no keys and no network."""
+"""Tests run against a throwaway data folder, with no keys, no network and no calls."""
 
 import os
 import tempfile
 
 os.environ.update(
-    MODE="sim",
     DATA_DIR=tempfile.mkdtemp(prefix="boliboli-test-"),
     ASK_COOLDOWN_HOURS="24",
 )
