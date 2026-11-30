@@ -61,6 +61,12 @@ class Health(BaseModel):
     missing_keys: list[str]
     # Whether /api/transcribe works: it needs Sarvam's key, in either mode
     transcribe: bool = False
+    # Calls are scripted: SIM mode, or live mode with keys missing
+    simulated: bool = True
+    # Live mode looks shops up on Google Maps
+    discovery: bool = False
+    # Live mode phones the shops it finds, not just the test numbers
+    dial_real_shops: bool = False
 
 
 class IntentRequest(BaseModel):
@@ -82,6 +88,9 @@ def health() -> Health:
         mode=settings.mode,
         missing_keys=settings.missing_live_keys(),
         transcribe=bool(settings.sarvam_api_key),
+        simulated=settings.simulated,
+        discovery=bool(settings.apify_token),
+        dial_real_shops=settings.dial_real_shops,
     )
 
 
