@@ -59,6 +59,8 @@ class Thread:
     # The turn in which the current request began. A thread can move on to another
     # need; an answer covers every call made for the current one.
     request_turn: int = 1
+    # The master has asked its up-front questions for the current request
+    asked: bool = False
     # Every call placed in this thread, by call id
     records: dict[str, CallRecord] = field(default_factory=dict)
     # The conversation between the customer and the master agent, in order
@@ -338,6 +340,7 @@ class Runner:
                 brief=thread.brief,
                 records=[r for r in thread.records.values() if r.summary],
                 waiting=thread.waiting,
+                asked=thread.asked,
                 known_items=self.store.recent_items(),
             ),
             text,
@@ -346,9 +349,10 @@ class Runner:
         if read.brief:
             before = thread.brief
             if before is None or item_key(before.item) != item_key(read.brief.item):
-                thread.request_turn = (
-                    turn  # a different need: earlier calls aren't its answer
-                )
+                # A different need: earlier calls aren't its answer, and it may be
+                # asked about once of its own
+                thread.request_turn = turn
+                thread.asked = False
             thread.brief = read.brief
             thread.emit(
                 Understood(
@@ -359,6 +363,7 @@ class Runner:
             self._say(thread, turn, "reply", read.say)
             return False
         if read.action == "ask":
+            thread.asked = True
             self._say(
                 thread, turn, "question", read.say or "Before I call:", read.questions
             )

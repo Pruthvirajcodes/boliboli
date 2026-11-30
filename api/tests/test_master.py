@@ -562,3 +562,33 @@ async def test_the_model_says_whether_a_follow_up_means_other_shops(
     assert (await master.read(SESSION, ctx, follow_up)).more
     fake_chat(monkeypatch, {"action": "call", "more": "yes"})  # not a yes or no
     assert (await master.read(SESSION, ctx, follow_up)).more
+
+
+@pytest.mark.anyio
+async def test_the_customer_is_asked_once_per_request_across_turns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asks = {"action": "ask", "questions": ["Veg or non-veg food?"]}
+    fake_chat(monkeypatch, asks)
+    brief = master.rules_brief(PG)
+    later = Context(  # two turns on: the questions were asked and answered long ago
+        said=[("customer", PG), ("master", "With food?"), ("customer", "yes")],
+        brief=brief,
+        records=[record(1, amount=14000)],
+        asked=True,
+    )
+    read = await master.read(SESSION, later, "what about the deposit?")
+    assert read.action == "call" and read.questions == []
+
+    # Never asked yet in this thread: the model may ask
+    fresh = later.model_copy(update={"asked": False})
+    assert (
+        await master.read(SESSION, fresh, "what about the deposit?")
+    ).action == "ask"
+
+    # A different need is a new request, and gets its own questions
+    other = {**asks, "brief": {"item": "dolo 650 tablet", "title": "Dolo 650"}}
+    fake_chat(monkeypatch, other)
+    read = await master.read(SESSION, later, "also need dolo 650 tablets")
+    assert read.action == "ask" and read.brief is not None
+    assert read.brief.item == "dolo 650 tablet"

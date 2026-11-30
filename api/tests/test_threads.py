@@ -589,3 +589,31 @@ async def test_the_answer_covers_everything_known_for_the_request(
     m.reads.append(call(brief=brief("crocin syrup")))
     await runner.run_turn(thread, "also crocin syrup")
     assert len(of(thread, Answer, 4)[0].items) == 3 and thread.request_turn == 4
+
+
+@pytest.mark.anyio
+async def test_the_thread_remembers_it_has_asked_until_the_need_changes(
+    runner: Runner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ask = master.Read(action="ask", questions=["Which strength?"], brief=brief())
+    m = use(
+        monkeypatch,
+        Master(
+            [
+                ask,
+                call(brief=brief()),
+                call(more=True),
+                master.Read(action="ask", questions=["How much?"], brief=brief("rice")),
+            ]
+        ),
+    )
+    thread = Thread()
+    await runner.run_turn(thread, "dolo")
+    await runner.run_turn(thread, "650")
+    await runner.run_turn(thread, "try other shops")
+    assert [c.asked for c in m.contexts] == [False, True, True]
+    assert thread.asked
+
+    await runner.run_turn(thread, "also 25 kg rice")  # a different need, asked afresh
+    assert m.contexts[3].asked and thread.asked and thread.request_turn == 4
+    assert of(thread, MasterSaid)[-1].questions == ["How much?"]

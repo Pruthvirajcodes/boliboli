@@ -59,6 +59,9 @@ class Context(BaseModel):
     records: list[CallRecord] = []
     # The master's last message was a question
     waiting: bool = False
+    # The up-front questions for the current request were already asked, in any
+    # earlier turn. They are asked once per request, never again.
+    asked: bool = False
     # Recent item keys in the store, so the same thing gets the same key
     known_items: list[str] = []
 
@@ -747,8 +750,17 @@ async def read(session: aiohttp.ClientSession, ctx: Context, text: str) -> Read:
         else None
     )
     questions = _texts(raw.get("questions"), 3, 160)
-    # Asked once already (the customer is answering now), or told to just call: call
-    if action == "ask" and (ctx.waiting or JUST_CALL.search(english) or not questions):
+    # Asked once already (now, or in an earlier turn of the same request), or told to
+    # just call: call. A different need is a new request and may be asked about.
+    same_need = (
+        ctx.brief is not None
+        and brief is not None
+        and item_key(brief.item) == item_key(ctx.brief.item)
+    )
+    asked_already = ctx.waiting or (ctx.asked and same_need)
+    if action == "ask" and (
+        asked_already or JUST_CALL.search(english) or not questions
+    ):
         action = "call" if brief is not None else rules.action
     if action == "reply":
         say = _text(raw.get("say"), 400)
