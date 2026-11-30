@@ -15,6 +15,7 @@ situational, and bargaining is off unless the customer explicitly asks for it.
 
 import logging
 import re
+from collections.abc import Callable
 from typing import Any, Literal
 
 import aiohttp
@@ -301,14 +302,7 @@ def _new_request(text: str) -> Read:
 
 def _open_question(ctx: Context) -> CallRecord | None:
     """The latest call that ended on a shop's question, if that shop wasn't phoned since."""
-    last_by_shop: dict[str, CallRecord] = {}
-    for record in ctx.records:
-        last_by_shop[record.shop.phone] = record
-    asked = [
-        r
-        for r in last_by_shop.values()
-        if r.summary is not None and r.summary.outcome == "needs_info"
-    ]
+    asked = list(open_questions(ctx.records).values())
     return asked[-1] if asked else None
 
 
@@ -575,17 +569,53 @@ def _texts(value: Any, count: int, limit: int) -> list[str]:
     return [t for t in (_text(x, limit) for x in _list(value)) if t][:count]
 
 
-def _callbacks(value: Any, records: list[CallRecord]) -> list[CallbackPlan]:
-    """Only calls that exist, each with something to tell the shop."""
-    known = {r.call_id for r in records}
-    plans = []
+def open_questions(records: list[CallRecord]) -> dict[str, CallRecord]:
+    """Calls that may be called back, by call id: a shop's latest call, when it ended
+    on a question only the customer can answer. A shop already phoned again (or one
+    that refused, was a wrong number, or answered) is never in here."""
+    latest: dict[str, CallRecord] = {}
+    for record in records:
+        latest[record.shop.phone] = record
+    return {
+        r.call_id: r
+        for r in latest.values()
+        if r.summary is not None and r.summary.outcome == "needs_info"
+    }
+
+
+_WORD = re.compile(r"[^\W\d_]{3,}")
+
+
+def _from_known(suggested: str, known: list[str]) -> str | None:
+    """What may be told to a shop mid-turn: the customer's own known facts that the
+    model's suggestion is about, word for word. Never the model's text."""
+    about = set(_WORD.findall(suggested.lower()))
+    picked = [k for k in known if about & set(_WORD.findall(k.lower()))]
+    return "; ".join(picked)[:300] or None
+
+
+def _callbacks(
+    value: Any, records: list[CallRecord], tell: Callable[[str], str | None]
+) -> list[CallbackPlan]:
+    """The callbacks the model asked for that are allowed: only to a shop whose last
+    call ended on a question, once per shop, and with `tell` taken from the customer
+    (`tell` maps the model's suggestion to the customer's words, or to nothing)."""
+    allowed = open_questions(records)
+    plans: list[CallbackPlan] = []
+    phones: set[str] = set()
     for item in _list(value):
         try:
             plan = CallbackPlan.model_validate(item)
         except ValidationError:
             continue
-        if plan.call_id in known and plan.tell.strip():
-            plans.append(plan)
+        record = allowed.get(plan.call_id)
+        if record is None or record.shop.phone in phones:
+            continue
+        told = tell(plan.tell)
+        if not told or not told.strip():
+            continue
+        phones.add(record.shop.phone)
+        plans.append(CallbackPlan(call_id=plan.call_id, tell=told.strip()))
     return plans
 
 
@@ -736,7 +766,11 @@ async def read(session: aiohttp.ClientSession, ctx: Context, text: str) -> Read:
             say=_text(raw.get("say"), 200) or "",
             brief=brief,
         )
-    callbacks = _callbacks(raw.get("callbacks"), ctx.records) or rules.callbacks
+    # Whatever the model wants to tell a shop, the shop hears the customer's own reply
+    callbacks = (
+        _callbacks(raw.get("callbacks"), ctx.records, lambda _model: text)
+        or rules.callbacks
+    )
     return Read(
         action="call",
         brief=brief,
@@ -778,7 +812,11 @@ async def decide(
         finish=raw["finish"] or ask is not None,
         thinking=_text(raw.get("thinking"), 240) or rules.thinking,
         ask=ask or rules.ask,
-        callbacks=_callbacks(raw.get("callbacks"), records),
+        # Mid-turn nobody has spoken to the customer: a shop may only be told what
+        # the customer already said (brief.known), never an answer the model made up
+        callbacks=_callbacks(
+            raw.get("callbacks"), records, lambda m: _from_known(m, brief.known)
+        ),
     )
 
 

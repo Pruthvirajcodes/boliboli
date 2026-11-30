@@ -464,3 +464,64 @@ async def test_the_models_answer_keeps_every_shop_and_only_real_ones(
         "Green Nest PG",
         "Cheapest, and a room is free now",
     )
+
+
+# ---- callbacks ----------------------------------------------------------------------
+
+
+@pytest.mark.anyio
+async def test_a_callback_carries_the_customers_words_never_the_models(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked = record(2, "needs_info", question="For a boy or a girl?")
+    fake_chat(
+        monkeypatch,
+        {
+            "action": "call",
+            "callbacks": [
+                {"call_id": "c2", "tell": "The customer is a 24-year-old woman."},
+                {"call_id": "c2", "tell": "the same shop twice"},
+                {"call_id": "c1", "tell": "a shop that answered"},
+                {"call_id": "c3", "tell": "a shop that refused"},
+                {"call_id": "c9", "tell": "a call that never happened"},
+            ],
+        },
+    )
+    ctx = Context(
+        said=[("customer", PG), ("master", "Shop 2 asked: For a boy or a girl?")],
+        brief=master.rules_brief(PG),
+        records=[record(1, amount=14000), asked, record(3, "refused")],
+        waiting=True,
+    )
+    read = await master.read(SESSION, ctx, "for my sister")
+    assert read.callbacks == [master.CallbackPlan(call_id="c2", tell="for my sister")]
+
+
+def test_a_shop_already_called_back_has_no_open_question() -> None:
+    first = record(2, "needs_info", question="Food?")
+    again = record(2, amount=13000).model_copy(update={"call_id": "c7"})
+    assert list(master.open_questions([record(1, "wrong_number"), first])) == ["c2"]
+    assert master.open_questions([first, again]) == {}
+
+
+@pytest.mark.anyio
+async def test_mid_turn_a_shop_is_told_only_what_the_customer_already_said(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reply = {
+        "finish": False,
+        "thinking": "Calling Shop 2 back.",
+        "callbacks": [
+            {"call_id": "c2", "tell": "They want vegetarian food, budget 9k."}
+        ],
+    }
+    fake_chat(monkeypatch, reply)
+    records = [record(1, amount=14000), record(2, "needs_info", question="Veg food?")]
+    brief = master.rules_brief(PG)
+    # Nothing known from the customer: the model's answer would be invented
+    assert (await master.decide(SESSION, brief, records, 1, 5)).callbacks == []
+
+    said = 'Asked "With food or without?", the customer said: "veg food only"'
+    knows = brief.model_copy(update={"known": [said, "Moving in next week"]})
+    decision = await master.decide(SESSION, knows, records, 1, 5)
+    assert decision.callbacks == [master.CallbackPlan(call_id="c2", tell=said)]

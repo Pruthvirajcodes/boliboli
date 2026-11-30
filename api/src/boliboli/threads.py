@@ -188,13 +188,22 @@ class Runner:
         return record
 
     def _callbacks(
-        self, thread: Thread, turn: int, plans: list[master.CallbackPlan]
+        self,
+        thread: Thread,
+        turn: int,
+        plans: list[master.CallbackPlan],
+        called_back: set[str],
     ) -> list[CallRecord]:
+        """The calls to place again. Whatever the master asks for, a shop is called
+        back only if its last call ended on a question, and once per turn
+        (`called_back` holds the numbers already called back in this turn)."""
+        allowed = master.open_questions(list(thread.records.values()))
         out = []
         for plan in plans:
-            old = thread.records.get(plan.call_id)
-            if old is None:
-                continue  # the master named a call that never happened
+            old = allowed.get(plan.call_id)
+            if old is None or old.shop.phone in called_back or not plan.tell.strip():
+                continue
+            called_back.add(old.shop.phone)
             out.append(
                 self._record(
                     thread,
@@ -268,7 +277,8 @@ class Runner:
             self._say(thread, turn, "reply", "Tell me what you need, and where.")
             return False
 
-        pending = self._callbacks(thread, turn, read.callbacks)
+        called_back: set[str] = set()
+        pending = self._callbacks(thread, turn, read.callbacks, called_back)
         callback_turn = bool(pending)
         more = read.more and had_brief
 
@@ -360,18 +370,15 @@ class Runner:
             decision = await master.decide(
                 session, brief, placed, round_no, len(thread.shops_left)
             )
-            if callback_turn and not decision.callbacks:
-                break  # the customer answered one shop's question: only that shop
-            can_go_on = (
-                (thread.shops_left or decision.callbacks)
-                and round_no < master.MAX_ROUNDS
-                and len(placed) < MAX_CALLS
-            )
-            if decision.finish or not can_go_on:
+            capped = round_no >= master.MAX_ROUNDS or len(placed) >= MAX_CALLS
+            if decision.finish or capped:
+                break
+            pending = self._callbacks(thread, turn, decision.callbacks, called_back)
+            # The customer answered one shop's question: only that shop is phoned
+            if not pending and (callback_turn or not thread.shops_left):
                 break
             if decision.thinking:
                 self._say(thread, turn, "thinking", decision.thinking)
-            pending = self._callbacks(thread, turn, decision.callbacks)
 
         if not placed and not cached:
             self._say(

@@ -85,6 +85,8 @@ class Master:
         self.reads, self.finish_after = reads, finish_after
         self.contexts: list[master.Context] = []
         self.ask: str | None = None
+        # Callbacks the master keeps asking for after every round
+        self.callbacks: list[dict[str, str]] = []
 
     async def read(self, _s: Any, ctx: master.Context, _t: str) -> master.Read:
         self.contexts.append(ctx)
@@ -94,8 +96,13 @@ class Master:
         self, _s: Any, _b: Brief, records: list[CallRecord], round_no: int, left: int
     ) -> master.Decision:
         done = round_no >= self.finish_after
-        return master.Decision(
-            finish=done, thinking=f"Round {round_no} done. Trying more.", ask=self.ask
+        return master.Decision.model_validate(
+            {
+                "finish": done,
+                "thinking": f"Round {round_no} done. Trying more.",
+                "ask": self.ask,
+                "callbacks": self.callbacks,
+            }
         )
 
     async def answer(
@@ -248,6 +255,41 @@ async def test_a_shops_question_goes_to_the_customer_and_the_answer_goes_back(
     assert (record.asked, record.tell) == ("With food?", "Yes, with food.")
     assert shops.asked == 1  # no new lookup
     assert m.contexts[1].records and m.contexts[1].waiting
+
+
+@pytest.mark.anyio
+async def test_only_a_shop_that_asked_is_called_back_and_only_once_a_turn(
+    runner: Runner, phone: Phone, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    phone.outcomes = {
+        "s1": CallSummary(outcome="needs_info", headline="Asked", question="Food?"),
+        "s2": CallSummary(outcome="refused", headline="Didn't want to talk"),
+    }
+    m = use(monkeypatch, Master([call(brief=brief())]))
+    thread = Thread()
+    await runner.run_turn(thread, "pg in HSR")
+    ids = {r.shop.id: r.call_id for r in thread.records.values()}
+
+    wanted = [
+        {"call_id": ids["s1"], "tell": "yes, with food"},
+        {"call_id": ids["s1"], "tell": "the same call again"},
+        {"call_id": ids["s2"], "tell": "a shop that refused"},
+        {"call_id": ids["s0"], "tell": "a shop that already answered"},
+        {"call_id": "ghost", "tell": "a call that never happened"},
+    ]
+    m.reads.append(call(callbacks=wanted))
+    m.finish_after = 99
+    m.callbacks = wanted  # and it asks again after every round
+    phone.outcomes = {}  # this time the shop answers
+    await runner.run_turn(thread, "yes with food")
+    again = of(thread, CallStarted, 2)
+    assert [(e.shop.id, e.callback) for e in again] == [("s1", True)]
+    assert len(of(thread, RoundStarted, 2)) == 1  # no new shops on a callback turn
+
+    # Its question is answered now, so it can't be called back a second time
+    m.reads.append(call(callbacks=wanted))
+    await runner.run_turn(thread, "tell them again")
+    assert [e.shop.id for e in of(thread, CallStarted, 3) if e.callback] == []
 
 
 @pytest.mark.anyio
