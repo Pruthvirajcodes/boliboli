@@ -18,9 +18,19 @@ export const api = {
 };
 
 /** Streams a search's live events. Returns a function that closes the socket. */
-export function streamSearch(searchId: string, onEvent: (event: LiveEvent) => void) {
+export function streamSearch(
+  searchId: string,
+  onEvent: (event: LiveEvent) => void,
+  onNotFound?: () => void,
+) {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   const ws = new WebSocket(`${proto}://${location.host}/ws/searches/${searchId}`);
   ws.onmessage = (msg) => onEvent(JSON.parse(msg.data as string) as LiveEvent);
-  return () => ws.close();
+  ws.onclose = (e) => {
+    if (e.code === 4404) onNotFound?.();
+  };
+  return () => {
+    ws.onclose = null;
+    ws.close();
+  };
 }
