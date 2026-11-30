@@ -56,3 +56,9 @@ export function outcomeLabel(outcome: Outcome, summary?: CallSummary | null) {
 }
 
 export const telLink = (phone: string) => `tel:${phone.replace(/[^\d+]/g, "")}`;
+
+/** "+919876543210" as "+91 98765 43210"; anything else is left as it came. */
+export function prettyPhone(phone: string) {
+  const m = phone.replace(/[^\d+]/g, "").match(/^\+91(\d{5})(\d{5})$/);
+  return m ? `+91 ${m[1]} ${m[2]}` : phone;
+}

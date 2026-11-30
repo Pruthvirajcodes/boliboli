@@ -1,7 +1,7 @@
 import { ChevronDown, Phone } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Fragment, useEffect, useState } from "react";
-import { ago, clock, LANGUAGE_NAME, outcomeLabel, telLink } from "../lib/format";
+import { ago, clock, LANGUAGE_NAME, outcomeLabel, prettyPhone, telLink } from "../lib/format";
 import type { CallView, Entry, Line } from "../lib/thread";
 import type { Answer, CachedResult, CallSummary, Chip, MasterSaid, Shop } from "../lib/types";
 
@@ -181,7 +181,7 @@ function More({
           className="inline-flex h-9 items-center gap-2 rounded-[10px] border border-line px-3 text-[13px] font-medium"
         >
           <Phone size={14} className="text-brand" />
-          Call {shop.phone}
+          Call <span className="num">{prettyPhone(shop.phone)}</span>
         </a>
       )}
     </div>
@@ -260,6 +260,13 @@ function CallEntry({ call, original }: { call: CallView; original: boolean }) {
           className={`${STATUS} ${call.state === "oncall" ? "text-brand" : "text-ink-faint"}`}
         >
           {status}
+          {/* The number being phoned. A test number is private: the server sends none */}
+          {call.shop.phone && (
+            <span className="text-ink-faint">
+              {" · "}
+              <span className="num">{prettyPhone(call.shop.phone)}</span>
+            </span>
+          )}
         </p>
         {call.state === "oncall" && call.lines.length > 0 && !open && (
           <div className="tx mt-1.5" aria-live="polite">
@@ -389,9 +396,18 @@ function AnswerEntry({
                     )}
                   </span>
                 </div>
-                {muted && (
+                {(muted || item.phone) && (
                   <p className="font-mono text-[11.5px] leading-5 text-ink-faint">
-                    {outcomeLabel(item.outcome, summaries.get(item.ref))}
+                    {[
+                      muted && outcomeLabel(item.outcome, summaries.get(item.ref)),
+                      item.phone && (
+                        <span key="num" className="num">
+                          {prettyPhone(item.phone)}
+                        </span>
+                      ),
+                    ]
+                      .filter(Boolean)
+                      .flatMap((part, i) => (i ? [" · ", part] : [part]))}
                   </p>
                 )}
                 <p
