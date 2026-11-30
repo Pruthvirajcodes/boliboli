@@ -14,7 +14,7 @@ QUANTITY = A(
 SCENARIOS: tuple[Scenario, ...] = (
     Scenario(
         "med-common",
-        "~medicine",
+        "medicine",
         "A common medicine (fever, cold, acidity, pain)",
         words=(
             "dolo",
@@ -259,7 +259,7 @@ SCENARIOS: tuple[Scenario, ...] = (
     ),
     Scenario(
         "lab-blood",
-        "~lab",
+        "lab",
         "A blood or urine test (CBC, thyroid, sugar, lipid, vitamin D, HbA1c)",
         words=(
             "blood test",
@@ -387,7 +387,7 @@ SCENARIOS: tuple[Scenario, ...] = (
     ),
     Scenario(
         "doc-appointment",
-        "~doctor",
+        "doctor",
         "A doctor's appointment (physician, child, skin, eye, ENT, ortho, gynaecologist)",
         words=(
             "~doctor",

@@ -11,6 +11,7 @@ from boliboli.playbook import SCENARIOS, Scenario
 def test_there_are_80_to_100_scenarios_with_unique_ids() -> None:
     assert 80 <= len(SCENARIOS) <= 100
     assert len({s.id for s in SCENARIOS}) == len(SCENARIOS)
+    assert not any(s.kind.startswith("~") or s.id.startswith("~") for s in SCENARIOS)
 
 
 def test_the_playbook_covers_the_kinds_of_requests_people_make() -> None:

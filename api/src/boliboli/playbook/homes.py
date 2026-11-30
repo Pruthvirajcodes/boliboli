@@ -61,7 +61,7 @@ RENT: tuple[Scenario, ...] = (
     ),
     Scenario(
         "rent-flat",
-        "~rent",
+        "rent",
         "A flat or house on rent (1, 2 or 3 BHK)",
         words=(
             "flat",
