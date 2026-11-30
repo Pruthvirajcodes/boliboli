@@ -1,7 +1,7 @@
 """Shared contract between the API and the web app.
 
 These Pydantic models are the source of truth. The web app's TypeScript types
-are generated from the OpenAPI schema (`bun run gen:types` in web/).
+are generated from the OpenAPI schema (`./scripts/gen-types.sh`).
 """
 
 from datetime import datetime
@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field
 
 Language = Literal["kn", "hi", "ta", "en"]
-Category = Literal["pg", "medicine", "lab"]
+Category = Literal["pg", "medicine", "lab", "other"]
 Speaker = Literal["agent", "vendor"]
 CallStatus = Literal["dialing", "live", "done", "busy", "switched_off", "callback"]
 

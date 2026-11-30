@@ -1,34 +1,50 @@
 import asyncio
+import logging
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from pathlib import Path
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, TypeAdapter
 
-from . import sim
-from .coordinator import Coordinator
+from . import live, sim
+from .coordinator import Coordinator, Search
 from .intent import parse_intent
 from .models import Event, Intent, SearchCreated, SearchDone, SearchRequest
 from .settings import settings
 from .store import Store
 
-CLIPS = Path(__file__).parent / "sim_clips"
+SIM_CLIPS = Path(__file__).parent / "sim_clips"
+LIVE_CLIPS = settings.data_dir / "clips"
+LIVE_CLIPS.mkdir(parents=True, exist_ok=True)
 EVENT = TypeAdapter(Event)
+log = logging.getLogger("boliboli")
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+)
 
-store = Store()
+store = Store(
+    settings.data_dir
+    / f"boliboli-{settings.mode}.db",  # SIM never mixes into live data
+    ask_cooldown=timedelta(hours=settings.ask_cooldown_hours),
+)
 coordinator = Coordinator()
 _tasks: set[asyncio.Task[None]] = set()
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    sim.seed(store)
+    if settings.mode == "sim":
+        _reset_sim()  # every start gives the same demo; live data is kept
     yield
 
 
 app = FastAPI(title="BoliBoli API", version="0.1.0", lifespan=lifespan)
-app.mount("/clips", StaticFiles(directory=CLIPS), name="clips")
+app.include_router(live.router)
+app.mount("/clips/live", StaticFiles(directory=LIVE_CLIPS), name="live-clips")
+app.mount("/clips", StaticFiles(directory=SIM_CLIPS), name="clips")
 
 
 class Health(BaseModel):
@@ -55,11 +71,30 @@ def intent(body: IntentRequest) -> Intent:
 
 @app.post("/api/searches")
 async def create_search(body: SearchRequest) -> SearchCreated:
+    if settings.mode == "live" and (missing := settings.missing_live_keys()):
+        raise HTTPException(503, f"Live mode is missing: {', '.join(missing)}")
+    if running := coordinator.in_flight(body.intent):
+        return SearchCreated(search_id=running.id)  # join it: never call a shop twice
     search = coordinator.create(body.intent)
-    task = asyncio.create_task(sim.run_search(search, store))
+    runner = live.run_search if settings.mode == "live" else sim.run_search
+    task = asyncio.create_task(_run(search, runner))
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
     return SearchCreated(search_id=search.id)
+
+
+async def _run(
+    search: Search, runner: Callable[[Search, Store], Awaitable[None]]
+) -> None:
+    """Whatever happens inside a search, the app always gets its `done` event."""
+    try:
+        await runner(search, store)
+    except Exception:
+        log.exception("search %s failed", search.id)
+    finally:
+        if not search.finished:
+            best = search.best.call_id if search.best else None
+            search.emit(SearchDone(best_call_id=best))
 
 
 @app.get("/api/events/schema")
@@ -68,21 +103,28 @@ def event_schema() -> list[Event]:
     return []
 
 
+def _reset_sim() -> None:
+    store.reset()
+    sim.seed(store)
+
+
 @app.post("/api/sim/reset")
 def sim_reset() -> Health:
-    global store
-    store = Store()
-    sim.seed(store)
+    if settings.mode != "sim":
+        raise HTTPException(403, "Reset only exists in SIM mode; live data is kept.")
+    _reset_sim()
     return health()
 
 
 @app.websocket("/ws/searches/{search_id}")
 async def search_events(ws: WebSocket, search_id: str) -> None:
+    await (
+        ws.accept()
+    )  # accept first: a close before accept reaches the browser as HTTP 403
     search = coordinator.searches.get(search_id)
     if search is None:
         await ws.close(code=4404, reason="Search not found")
         return
-    await ws.accept()
     queue = search.subscribe()
     try:
         while True:

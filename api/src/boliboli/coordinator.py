@@ -1,14 +1,17 @@
-"""One coordinator per search. It hears every call and holds the best quote.
+"""Searches in flight. Each search hears every call and holds the best quote.
 
 Call workers (scripted in SIM mode, Pipecat in live mode) report quotes here and
-ask it for an anchor before their next turn.
+ask for an anchor before their next turn.
 """
 
 import asyncio
 import uuid
 from dataclasses import dataclass, field
 
-from .models import Event, Intent, SearchDone
+from .models import Event, IndexHit, Intent, SearchDone, Shop
+from .store import Store
+
+ANCHOR_STEP = 500  # ask this much below the best quote heard elsewhere
 
 
 @dataclass
@@ -55,6 +58,27 @@ class Search:
         self._subscribers.discard(queue)
 
 
+def index_first(
+    search: Search, store: Store, shops: list[Shop], *, recall_indexed: bool = False
+) -> list[Shop]:
+    """Answer from the public index first, then return the shops still worth calling.
+
+    A shop is skipped if the index already has a fresh answer from it, or if its number
+    was asked the same question within the cooldown. `recall_indexed` keeps indexed
+    shops in, for rehearsals.
+    """
+    intent = search.intent
+    for fact in store.fresh_facts(intent.category, intent.area, intent.budget):
+        search.emit(IndexHit(fact=fact))
+    indexed = {f.shop.id for f in store.fresh_facts(intent.category, intent.area, None)}
+    return [
+        s
+        for s in shops
+        if (recall_indexed or s.id not in indexed)
+        and not store.asked_recently(s.phone, intent.category, s.area)
+    ][:5]
+
+
 class Coordinator:
     def __init__(self) -> None:
         self.searches: dict[str, Search] = {}
@@ -63,3 +87,15 @@ class Coordinator:
         search = Search(intent)
         self.searches[search.id] = search
         return search
+
+    def in_flight(self, intent: Intent) -> Search | None:
+        """A running search for the same thing: join it instead of calling shops twice."""
+        return next(
+            (
+                s
+                for s in self.searches.values()
+                if not s.finished
+                and (s.intent.category, s.intent.area) == (intent.category, intent.area)
+            ),
+            None,
+        )

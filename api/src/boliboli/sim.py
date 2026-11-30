@@ -7,10 +7,10 @@ Vendor clips were recorded offline with macOS voices (scripts/make_sim_clips.sh)
 """
 
 import asyncio
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 
-from .coordinator import Search
+from .coordinator import ANCHOR_STEP, Search, index_first
 from .models import (
     AnchorUsed,
     CallEnded,
@@ -19,15 +19,16 @@ from .models import (
     CallStatus,
     Cost,
     Fact,
-    IndexHit,
     Language,
     QuoteHeard,
     SearchDone,
     Shop,
+    Speaker,
 )
 from .store import Store
 
 STEP = 1.3  # seconds between turns, so the demo reads at a human pace
+TIME_SCALE = 1.0  # tests run the same script faster; the order of events is unchanged
 
 
 @dataclass
@@ -211,12 +212,17 @@ INDEXED = Fact(
     clip_url="/clips/en-indexed.m4a",
     said="Single room is thirteen thousand eight hundred, with power backup.",
     said_en="Single room is thirteen thousand eight hundred, with power backup.",
-    verified_at=datetime.now(UTC) - timedelta(days=2),
+    verified_at=datetime.now(UTC),
 )
 
 
 def seed(store: Store) -> None:
-    store.save_fact(INDEXED)
+    """Someone asked two days ago, so the first search gets one instant answer."""
+    store.save_fact(
+        INDEXED.model_copy(
+            update={"verified_at": datetime.now(UTC) - timedelta(days=2)}
+        )
+    )
 
 
 def _clip(name: str) -> str:
@@ -233,14 +239,14 @@ class _Call:
     t0: float = field(default_factory=lambda: asyncio.get_running_loop().time())
 
     async def at(self, seconds: float) -> None:
-        delay = self.t0 + seconds - asyncio.get_running_loop().time()
+        delay = self.t0 + seconds * TIME_SCALE - asyncio.get_running_loop().time()
         if delay > 0:
             await asyncio.sleep(delay)
 
-    def say(self, speaker: str, said: str, said_en: str) -> None:
+    def say(self, speaker: Speaker, said: str, said_en: str) -> None:
         self.search.emit(
             CallLine(call_id=self.call_id, speaker=speaker, said=said, said_en=said_en)
-        )  # type: ignore[arg-type]
+        )
 
     def agent(self, key: str, **fmt: str) -> None:
         said, said_en = AGENT[self.vendor.shop.language][key]
@@ -293,7 +299,7 @@ class _Call:
 
         await self.at(v.anchor_at)
         if best := self.search.anchor_for(self.call_id, self.amount):
-            ask = best.amount - 500
+            ask = best.amount - ANCHOR_STEP
             self.search.emit(
                 AnchorUsed(
                     call_id=self.call_id,
@@ -315,19 +321,19 @@ class _Call:
 
 async def run_search(search: Search, store: Store) -> None:
     intent = search.intent
-    for fact in store.fresh_facts(intent.category, intent.area, intent.budget):
-        search.emit(IndexHit(fact=fact))
-    indexed = {f.shop.id for f in store.fresh_facts(intent.category, intent.area, None)}
-
-    to_call = [
-        v
-        for v in VENDORS
-        if v.shop.id not in indexed
-        and not store.asked_recently(v.shop.phone, intent.category, v.shop.area)
-    ][:5]
+    # SIM only scripts PGs. They answer for whichever area was asked, so any area demos.
+    vendors = (
+        [
+            replace(v, shop=v.shop.model_copy(update={"area": intent.area}))
+            for v in VENDORS
+        ]
+        if intent.category == "pg"
+        else []
+    )
+    to_call = index_first(search, store, [v.shop for v in vendors])
     calls = [
         _Call(search, store, v, call_id=f"{search.id}-{i}")
-        for i, v in enumerate(to_call)
+        for i, v in enumerate(v for v in vendors if v.shop in to_call)
     ]
     await asyncio.gather(*(c.run() for c in calls))
     search.emit(SearchDone(best_call_id=search.best.call_id if search.best else None))

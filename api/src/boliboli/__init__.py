@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from boliboli!")
+"""BoliBoli: phone agents that call local shops in their language."""

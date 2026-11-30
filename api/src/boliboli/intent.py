@@ -1,6 +1,6 @@
 """Turn a spoken request into editable intent chips.
 
-SIM mode uses these rules so it needs no keys. Live mode will swap in the LLM.
+Plain rules, so it needs no keys and answers instantly. The user can edit every chip.
 """
 
 import re
@@ -22,10 +22,11 @@ NEEDS = {
     "ac": "AC",
     "attached bathroom": "Attached bathroom",
 }
+# Checked in order, as whole words: "available" must not match "lab".
 CATEGORY_WORDS: dict[Category, tuple[str, ...]] = {
-    "medicine": ("medicine", "tablet", "dawai", "strip", "syrup"),
-    "lab": ("lab", "test", "blood", "slot", "scan"),
     "pg": ("pg", "room", "hostel", "rent"),
+    "medicine": ("medicine", "tablet", "tablets", "dawai", "strip", "syrup"),
+    "lab": ("lab", "test", "blood", "slot", "scan"),
 }
 
 
@@ -43,7 +44,11 @@ def parse_budget(text: str) -> int | None:
 def parse_intent(text: str) -> Intent:
     lower = text.lower()
     category: Category = next(
-        (c for c, words in CATEGORY_WORDS.items() if any(w in lower for w in words)),
+        (
+            c
+            for c, words in CATEGORY_WORDS.items()
+            if any(re.search(rf"\b{w}\b", lower) for w in words)
+        ),
         "pg",
     )
     area = next((a for a in AREAS if a.lower() in lower), "Koramangala")

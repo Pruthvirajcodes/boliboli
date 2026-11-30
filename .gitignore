@@ -9,3 +9,6 @@ dev-dist/
 .venv/
 __pycache__/
 .ruff_cache/
+api/data/
+data/
+.pytest_cache/

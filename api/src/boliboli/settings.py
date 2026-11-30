@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -9,41 +10,27 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     mode: Literal["sim", "live"] = "sim"
-    telephony_provider: Literal["plivo", "vobiz"] = "plivo"
-    wispr_api_key: str = ""
+    # The index and live clips. Docker mounts a volume here.
+    data_dir: Path = Path("data")
     sarvam_api_key: str = ""
     plivo_auth_id: str = ""
     plivo_auth_token: str = ""
     plivo_from_number: str = ""
-    vobiz_auth_id: str = ""
-    vobiz_auth_token: str = ""
-    vobiz_from_number: str = ""
-    google_places_api_key: str = ""
-    llm_api_key: str = ""
     public_url: str = ""
+    # Consenting test numbers live mode calls: "+91…:hi:Comfort Stay PG,+91…:kn:Sri Lakshmi PG"
+    test_shops: str = ""
+    # Skip a number asked the same question within this many hours (0 while testing)
+    ask_cooldown_hours: float = 24
 
     def missing_live_keys(self) -> list[str]:
         needed = {
             "SARVAM_API_KEY": self.sarvam_api_key,
-            "LLM_API_KEY": self.llm_api_key,
+            "PLIVO_AUTH_ID": self.plivo_auth_id,
+            "PLIVO_AUTH_TOKEN": self.plivo_auth_token,
+            "PLIVO_FROM_NUMBER": self.plivo_from_number,
             "PUBLIC_URL": self.public_url,
+            "TEST_SHOPS": self.test_shops,
         }
-        if self.telephony_provider == "vobiz":
-            needed.update(
-                {
-                    "VOBIZ_AUTH_ID": self.vobiz_auth_id,
-                    "VOBIZ_AUTH_TOKEN": self.vobiz_auth_token,
-                    "VOBIZ_FROM_NUMBER": self.vobiz_from_number,
-                }
-            )
-        else:
-            needed.update(
-                {
-                    "PLIVO_AUTH_ID": self.plivo_auth_id,
-                    "PLIVO_AUTH_TOKEN": self.plivo_auth_token,
-                    "PLIVO_FROM_NUMBER": self.plivo_from_number,
-                }
-            )
         return [name for name, value in needed.items() if not value]
 
 
