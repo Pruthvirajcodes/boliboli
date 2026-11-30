@@ -36,6 +36,7 @@ from .store import Store
 
 log = logging.getLogger("boliboli.threads")
 
+STOPPED = "Stopped. No more calls are being made."
 MAX_CALLS = 12  # shops phoned for one customer message, across all its rounds
 
 Role = Literal["customer", "master"]
@@ -58,6 +59,8 @@ class Thread:
     said: list[tuple[Role, str]] = field(default_factory=list)
     # Shops found for the current request and not phoned yet
     shops_left: list[Shop] = field(default_factory=list)
+    # The turn in progress, so it can be stopped
+    task: asyncio.Task[None] | None = field(default=None, repr=False)
     _subscribers: set[asyncio.Queue[ThreadEvent]] = field(default_factory=set)
 
     def emit(self, event: ThreadEvent) -> None:
@@ -132,9 +135,18 @@ class Runner:
         if thread.busy:
             raise Busy(thread.id)
         thread.busy = True  # before the task starts, so a second message is refused
-        task = asyncio.create_task(self.run_turn(thread, text))
+        task = thread.task = asyncio.create_task(self.run_turn(thread, text))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+
+    def stop(self, thread: Thread) -> bool:
+        """Stops the turn in progress: its calls are hung up and nothing more is
+        dialled. Returns whether there was a turn to stop."""
+        task = thread.task
+        if not thread.busy or task is None or task.done():
+            return False
+        task.cancel()
+        return True
 
     async def run_turn(self, thread: Thread, text: str) -> None:
         """Whatever happens inside a turn, the app always gets its `done` event."""
@@ -148,6 +160,13 @@ class Runner:
         try:
             async with aiohttp.ClientSession() as session:
                 waiting = await self._turn(thread, turn, prior, text, session)
+        except asyncio.CancelledError:
+            # Stopped by the customer, left unwatched, or the app is shutting down.
+            # The calls have hung up by now: a cancelled dialer ends its line first.
+            if (task := asyncio.current_task()) is not None:
+                task.uncancel()
+            self._close_calls(thread, turn)
+            self._say(thread, turn, "thinking", STOPPED)
         except Exception:
             log.exception("thread %s: turn %s failed", thread.id, turn)
             self._say(
@@ -159,6 +178,20 @@ class Runner:
         finally:
             thread.waiting = waiting
             thread.emit(TurnDone(turn=turn, waiting=waiting))
+
+    def _close_calls(self, thread: Thread, turn: int) -> None:
+        """After a stop, every call of the turn that has no summary gets one, so no
+        card is left ringing."""
+        ended = {e.call_id for e in thread.events if isinstance(e, CallEnded)}
+        for record in thread.records.values():
+            if record.turn != turn or record.summary is not None:
+                continue
+            if record.call_id not in ended:
+                thread.emit(
+                    CallEnded(call_id=record.call_id, outcome="failed", reason=STOPPED)
+                )
+            record.summary = CallSummary(outcome="failed", headline="Stopped")
+            thread.emit(CallSummarised(call_id=record.call_id, summary=record.summary))
 
     # ---- one turn
 

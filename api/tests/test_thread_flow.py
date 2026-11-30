@@ -254,3 +254,19 @@ def test_a_thread_started_with_keys_refuses_messages_once_they_are_gone(
     monkeypatch.setattr(settings, "sarvam_api_key", "")
     r = client.post(f"/api/threads/{thread_id}/messages", json={"text": "two"})
     assert r.status_code == 503 and r.json()["detail"] == "API keys not set"
+
+
+def test_stop_ends_the_running_turn(client: TestClient, phone: Phone) -> None:
+    phone.hold = asyncio.Event()
+    thread_id = client.post("/api/threads", json={"text": ASK}).json()["thread_id"]
+    with client.websocket_connect(f"/ws/threads/{thread_id}") as ws:
+        until_done(ws, 1)
+        client.post(f"/api/threads/{thread_id}/messages", json={"text": "two"})
+        while ws.receive_json()["type"] != "call_connected":
+            pass
+        assert client.post(f"/api/threads/{thread_id}/stop").json() == {"ok": True}
+        rest = until_done(ws, 2)
+    assert of(rest, "master")[-1]["text"].startswith("Stopped.")
+    assert of(rest, "answer") == []
+    assert client.post("/api/threads/nope/stop").status_code == 404
+    assert client.post(f"/api/threads/{thread_id}/stop").status_code == 200  # no-op

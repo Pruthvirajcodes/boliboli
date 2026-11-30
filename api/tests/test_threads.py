@@ -11,6 +11,7 @@ from boliboli.models import (
     Answer,
     Brief,
     CachedResult,
+    CallEnded,
     CallRecord,
     CallStarted,
     CallSummarised,
@@ -60,12 +61,15 @@ class Shops:
 
 
 class Phone:
-    """Answers every call; `outcomes` overrides by shop id, `boom` raises."""
+    """Answers every call; `outcomes` overrides by shop id, `boom` raises, `hold`
+    keeps every line open until it is set (or the call is cancelled and hung up)."""
 
     def __init__(self, outcomes: dict[str, CallSummary] | None = None) -> None:
         self.outcomes = outcomes or {}
         self.calls: list[CallRecord] = []
         self.boom = False
+        self.hold: asyncio.Event | None = None
+        self.hung_up: list[str] = []
 
     async def call(
         self, thread: Thread, brief: Brief, record: CallRecord
@@ -73,6 +77,12 @@ class Phone:
         self.calls.append(record)
         if self.boom:
             raise RuntimeError("line exploded")
+        if self.hold:
+            try:
+                await self.hold.wait()
+            except asyncio.CancelledError:
+                self.hung_up.append(record.shop.id)  # as the real dialer does
+                raise
         return self.outcomes.get(
             record.shop.id, CallSummary(outcome="answered", headline="₹30 a strip")
         )
@@ -388,3 +398,57 @@ async def test_a_test_number_is_dialled_but_never_sent_to_the_app(
     listed = Thread()
     await Runner(Store(), Shops(1), phone).run_turn(listed, "dolo 650 in HSR")
     assert of(listed, CallStarted)[0].shop.phone == "+919800000000"
+
+
+async def until(done: Any) -> None:
+    for _ in range(200):
+        if done():
+            return
+        await asyncio.sleep(0.005)
+    raise AssertionError("never happened")
+
+
+@pytest.mark.anyio
+async def test_stop_hangs_up_the_calls_and_ends_the_turn(
+    runner: Runner, phone: Phone, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use(monkeypatch, Master([call(brief=brief()), call(brief=brief(), more=True)]))
+    phone.hold = asyncio.Event()
+    thread = runner.start("dolo 650 in HSR")
+    await until(lambda: len(phone.calls) == 3)
+    assert runner.stop(thread) and thread.task is not None
+    await thread.task
+
+    assert sorted(phone.hung_up) == ["s0", "s1", "s2"]
+    assert thread.events[-1] == TurnDone(turn=1, waiting=False) and not thread.busy
+    assert of(thread, MasterSaid)[-1].text == threads.STOPPED
+    assert of(thread, Answer) == []
+    # No card is left ringing: each call ended and has a summary
+    assert [e.outcome for e in of(thread, CallEnded)] == ["failed"] * 3
+    assert [e.summary.headline for e in of(thread, CallSummarised)] == ["Stopped"] * 3
+    assert not runner.stop(thread)  # nothing is running now
+
+    # The chat carries on afterwards
+    phone.hold = None
+    runner.post(thread, "try other shops")
+    assert thread.task is not None
+    await thread.task
+    assert len(of(thread, CallStarted, 2)) == 3 and of(thread, Answer, 2)
+
+
+@pytest.mark.anyio
+async def test_stop_while_the_master_is_still_reading(
+    runner: Runner, phone: Phone, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gate = asyncio.Event()
+
+    async def slow_read(*_: Any) -> master.Read:
+        await gate.wait()
+        return call(brief=brief())
+
+    monkeypatch.setattr(threads.master, "read", slow_read)
+    thread = runner.start("dolo 650 in HSR")
+    await asyncio.sleep(0.01)
+    assert runner.stop(thread) and thread.task is not None
+    await thread.task
+    assert phone.calls == [] and thread.events[-1] == TurnDone(turn=1, waiting=False)

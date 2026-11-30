@@ -227,3 +227,44 @@ async def test_the_dialer_never_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     record = CallRecord(call_id="t-4", shop=SHOP, turn=1, round=1)
     summary = await phone.PhoneDialer().call(Thread(), BRIEF, record)
     assert summary.outcome == "failed"
+
+
+@pytest.mark.anyio
+async def test_a_stopped_call_is_hung_up_before_the_dialer_lets_go(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def opener(*_: object, **__: object) -> tuple[str, str]:
+        return "नमस्ते", "Hello"
+
+    async def place(self: phone.LiveCall) -> None:  # ringing, then talking
+        self.plivo_uuid = "live-uuid"
+        self.connect()
+
+    done: list[str] = []
+
+    async def hang_up_line(self: phone.LiveCall) -> None:
+        await asyncio.sleep(0)  # the real one awaits Plivo
+        done.append(f"line {self.plivo_uuid}")
+
+    async def stop_pipeline() -> None:
+        done.append("pipeline")
+
+    monkeypatch.setattr(sarvam, "make_opener", opener)
+    monkeypatch.setattr(phone.LiveCall, "place", place)
+    monkeypatch.setattr(phone.LiveCall, "hang_up_line", hang_up_line)
+    thread = Thread()
+    record = CallRecord(call_id="t-5", shop=SHOP, turn=1, round=1)
+    task = asyncio.create_task(phone.PhoneDialer().call(thread, BRIEF, record))
+    for _ in range(100):
+        if "t-5" in phone.CALLS and phone.CALLS["t-5"].connected:
+            break
+        await asyncio.sleep(0.005)
+    phone.CALLS["t-5"].stop = stop_pipeline
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert done == ["pipeline", "line live-uuid"]
+    assert [(e.outcome, e.reason) for e in of(thread, CallEnded)] == [
+        ("failed", "Stopped")
+    ]
+    assert phone.CALLS == {}

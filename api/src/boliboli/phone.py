@@ -174,6 +174,15 @@ class LiveCall:
         if not self.connected:
             self.fail(*hangup_outcome(cause))
 
+    async def hang_up_now(self) -> None:
+        """End the call from our side, whatever state it is in."""
+        if self.stop:
+            try:
+                await self.stop()
+            except Exception:
+                log.exception("call %s: couldn't stop the conversation", self.call_id)
+        await self.hang_up_line()
+
     async def hang_up_line(self) -> None:
         """Make sure the phone line is closed. A 404 just means it already is."""
         if not self.plivo_uuid:
@@ -285,6 +294,12 @@ class PhoneDialer:
                         await call.ended.wait()
                 except TimeoutError:
                     call.finish(call.outcome or "failed", "Out of time")
+        except asyncio.CancelledError:
+            # The customer stopped, left, or the app is shutting down: never leave a
+            # shopkeeper on the line with nobody listening
+            await call.hang_up_now()
+            call.finish(call.outcome or "failed", "Stopped")
+            raise
         finally:
             CALLS.pop(call.call_id, None)
             if not call.finished:  # never leave the card open

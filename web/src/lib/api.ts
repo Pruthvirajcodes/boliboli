@@ -27,6 +27,8 @@ export const api = {
   /** Says something more in a conversation: an answer, a follow-up, "try other shops". */
   postMessage: (threadId: string, text: string) =>
     json<{ ok: boolean }>(`/api/threads/${threadId}/messages`, { text }),
+  /** Stops the turn in progress: its calls are hung up and nothing more is dialled. */
+  stopTurn: (threadId: string) => json<{ ok: boolean }>(`/api/threads/${threadId}/stop`, {}),
   /** A recorded request, as WAV, to text in whatever language was spoken. */
   transcribe: async (wav: Blob) => {
     const res = await fetch("/api/transcribe", {

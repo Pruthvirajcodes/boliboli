@@ -36,11 +36,23 @@ export function Composer({
   const [typing, setTyping] = useState(false);
   const [typed, setTyped] = useState("");
   const [sending, setSending] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const stop = useCallback(async () => {
+    setStopping(true);
+    try {
+      await api.stopTurn(threadId);
+    } catch {
+      setStopping(false);
+      setError("Couldn't stop it. Try again.");
+    }
+  }, [threadId]);
 
   const send = useCallback(
     async (text: string) => {
       setError(null);
+      setStopping(false); // a new turn can be stopped again
       setSending(true);
       try {
         await api.postMessage(threadId, text);
@@ -89,9 +101,26 @@ export function Composer({
               <span className="text-brand">
                 <Bars />
               </span>
-              <span className="min-w-0 truncate">
-                {hearing ? "Writing it down…" : sending && !busy ? "Sending…" : status}
+              <span className="min-w-0 flex-1 truncate">
+                {hearing
+                  ? "Writing it down…"
+                  : stopping && busy
+                    ? "Stopping, hanging up…"
+                    : sending && !busy
+                      ? "Sending…"
+                      : status}
               </span>
+              {busy && !hearing && (
+                <button
+                  type="button"
+                  onClick={() => void stop()}
+                  disabled={stopping}
+                  aria-label="Stop the calls"
+                  className="-mr-2 shrink-0 rounded-full px-3 py-1.5 text-[13px] font-semibold text-miss hover:bg-paper disabled:opacity-40"
+                >
+                  Stop
+                </button>
+              )}
             </div>
           ) : speech.listening ? (
             <button

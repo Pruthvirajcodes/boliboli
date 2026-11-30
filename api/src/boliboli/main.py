@@ -141,6 +141,16 @@ async def post_message(thread_id: str, body: Message) -> Posted:
     return Posted()
 
 
+@app.post("/api/threads/{thread_id}/stop")
+async def stop_turn(thread_id: str) -> Posted:
+    """Stops the turn in progress: its calls are hung up, nothing more is dialled."""
+    thread = runner.threads.get(thread_id)
+    if thread is None:
+        raise HTTPException(404, "Thread not found")
+    runner.stop(thread)
+    return Posted()
+
+
 @app.get("/api/threads/schema")
 def thread_event_schema() -> list[ThreadEvent]:
     """Never called by the app. Exposes the thread event types in OpenAPI for codegen."""
