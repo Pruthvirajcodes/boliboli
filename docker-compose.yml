@@ -1,4 +1,4 @@
-# docker compose up  ->  http://localhost:8080 (SIM mode, no keys needed)
+# docker compose up  ->  http://localhost:3000 (starts with no keys; add them in .env)
 services:
   api:
     build: ./api
@@ -8,7 +8,7 @@ services:
     environment:
       DATA_DIR: /data
     volumes:
-      - data:/data # the public index (SQLite) and live call clips
+      - data:/data # call results (SQLite) and call recordings
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
       interval: 5s
@@ -20,7 +20,7 @@ services:
   web:
     build: ./web
     ports:
-      - "8080:8080"
+      - "3000:3000"
     depends_on:
       api:
         condition: service_healthy # the first page load never hits a cold API

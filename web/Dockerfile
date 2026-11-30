@@ -8,4 +8,4 @@ RUN bun run build
 FROM caddy:2-alpine
 COPY Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/dist /srv
-EXPOSE 8080
+EXPOSE 3000
