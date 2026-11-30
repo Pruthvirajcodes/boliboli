@@ -61,6 +61,9 @@ class Thread:
     _subscribers: set[asyncio.Queue[ThreadEvent]] = field(default_factory=set)
 
     def emit(self, event: ThreadEvent) -> None:
+        # Events go to every visitor: a test number never leaves the server
+        if isinstance(event, CallStarted | CachedResult):
+            event = event.model_copy(update={"shop": event.shop.public()})
         self.events.append(event)
         if isinstance(event, TurnDone):
             self.busy = False

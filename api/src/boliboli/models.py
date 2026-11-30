@@ -25,6 +25,16 @@ class Shop(BaseModel):
     rating: float | None = None
     address: str | None = None
 
+    @property
+    def public_phone(self) -> str:
+        """The number as the app may see it. A test number belongs to a person who
+        agreed to be phoned, not to be published: the app never gets it."""
+        return "" if self.source == "test" else self.phone
+
+    def public(self) -> "Shop":
+        """The shop as it is sent to the app."""
+        return self.model_copy(update={"phone": self.public_phone})
+
 
 # ---- A conversation: one thread, many turns --------------------------------------
 #
@@ -161,6 +171,7 @@ class AnswerItem(BaseModel):
     # The call (or cached result) this came from
     ref: str
     shop_name: str
+    # Empty for a test number, which is never shown
     phone: str
     outcome: Outcome
     headline: str

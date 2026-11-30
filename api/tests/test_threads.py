@@ -370,3 +370,21 @@ async def test_a_second_message_is_refused_while_a_turn_runs(
         while not isinstance(await queue.get(), TurnDone):
             pass
     assert not thread.busy
+
+
+@pytest.mark.anyio
+async def test_a_test_number_is_dialled_but_never_sent_to_the_app(
+    monkeypatch: pytest.MonkeyPatch, phone: Phone
+) -> None:
+    monkeypatch.setattr(settings, "calls_per_round", 3)
+    use(monkeypatch, Master([call(brief=brief()), call(brief=brief())]))
+    runner = Runner(Store(), Shops(2, source="test"), phone)
+    thread = Thread()
+    await runner.run_turn(thread, "dolo 650 in HSR")
+    assert [r.shop.phone for r in phone.calls] == ["+919800000000", "+919800000001"]
+    assert [e.shop.phone for e in of(thread, CallStarted)] == ["", ""]
+    assert "+9198000000" not in "".join(e.model_dump_json() for e in thread.events)
+    # A shop from the map keeps its number: it is public, and the Call button needs it
+    listed = Thread()
+    await Runner(Store(), Shops(1), phone).run_turn(listed, "dolo 650 in HSR")
+    assert of(listed, CallStarted)[0].shop.phone == "+919800000000"

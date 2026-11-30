@@ -174,13 +174,16 @@ function More({
           <audio controls preload="none" src={recordingUrl} className="h-9 w-full" />
         </div>
       )}
-      <a
-        href={telLink(shop.phone)}
-        className="inline-flex h-9 items-center gap-2 rounded-[10px] border border-line px-3 text-[13px] font-medium"
-      >
-        <Phone size={14} className="text-brand" />
-        Call {shop.phone}
-      </a>
+      {/* A test number is private: the server sends no phone for it */}
+      {shop.phone && (
+        <a
+          href={telLink(shop.phone)}
+          className="inline-flex h-9 items-center gap-2 rounded-[10px] border border-line px-3 text-[13px] font-medium"
+        >
+          <Phone size={14} className="text-brand" />
+          Call {shop.phone}
+        </a>
+      )}
     </div>
   );
 }
@@ -375,13 +378,15 @@ function AnswerEntry({
                   </strong>
                   <span className="flex shrink-0 items-center gap-2">
                     {item.chip && <ChipTag chip={item.chip} muted={muted} />}
-                    <a
-                      href={telLink(item.phone)}
-                      aria-label={`Call ${item.shop_name}`}
-                      className="grid size-7 place-items-center rounded-full text-brand hover:bg-tint"
-                    >
-                      <Phone size={14} />
-                    </a>
+                    {item.phone && (
+                      <a
+                        href={telLink(item.phone)}
+                        aria-label={`Call ${item.shop_name}`}
+                        className="grid size-7 place-items-center rounded-full text-brand hover:bg-tint"
+                      >
+                        <Phone size={14} />
+                      </a>
+                    )}
                   </span>
                 </div>
                 {muted && (

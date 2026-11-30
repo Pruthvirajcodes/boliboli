@@ -29,6 +29,7 @@ def shop(i: int, name: str | None = None) -> Shop:
         phone=f"+9198000000{i:02}",
         area="HSR Layout",
         language="kn",
+        source="maps",
     )
 
 
@@ -525,3 +526,15 @@ async def test_mid_turn_a_shop_is_told_only_what_the_customer_already_said(
     knows = brief.model_copy(update={"known": [said, "Moving in next week"]})
     decision = await master.decide(SESSION, knows, records, 1, 5)
     assert decision.callbacks == [master.CallbackPlan(call_id="c2", tell=said)]
+
+
+def test_a_test_number_never_reaches_the_answer() -> None:
+    private = record(1, amount=14000)
+    private.shop = private.shop.model_copy(update={"source": "test"})
+    answer = master.rules_answer(
+        master.rules_brief(PG), 1, [private, record(2, amount=13000)], []
+    )
+    assert {i.shop_name: i.phone for i in answer.items} == {
+        "Shop 1": "",
+        "Shop 2": "+919800000002",
+    }

@@ -464,7 +464,7 @@ def rules_answer(
         AnswerItem(
             ref=ref,
             shop_name=shop.name,
-            phone=shop.phone,
+            phone=shop.public_phone,
             outcome=summary.outcome,
             headline=summary.headline,
             lines=summary.details,
