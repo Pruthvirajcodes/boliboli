@@ -21,10 +21,13 @@ from typing import TYPE_CHECKING
 from fastapi import WebSocket
 from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
 from pipecat.frames.frames import (
+    CancelFrame,
     EndFrame,
     Frame,
     FunctionCallResultProperties,
     InterimTranscriptionFrame,
+    LLMFullResponseEndFrame,
+    LLMFullResponseStartFrame,
     LLMTextFrame,
     ProposedUserStartedSpeakingFrame,
     TTSSpeakFrame,
@@ -259,28 +262,79 @@ def script_language(text: str, current: Language) -> Language | None:
     return "en" if latin >= 3 else None
 
 
+# How much of a reply in Latin letters is held before it is taken to be English.
+# A reply in an Indian language shows its script within a word or two.
+LATIN_ENOUGH = 80  # characters
+
+
+def has_indic(text: str) -> bool:
+    return any(start <= ord(ch) <= end for ch in text for start, end, _ in SCRIPTS)
+
+
 class VoiceFollower(FrameProcessor):
-    """Switches the voice to the language of whatever the agent is about to say."""
+    """Chooses the voice once per reply, from how the reply begins.
+
+    The model's text arrives in small pieces. Judging each piece alone made a Kannada
+    reply that ends "₹10,000 per month" switch to the English voice mid-sentence, and
+    left the goodbye in English. So the start of a reply is held until its language is
+    clear: the first Indian letter settles it at once, and English words inside it are
+    ignored. Only a reply with no Indian letters at all is spoken in English.
+    """
 
     def __init__(self, call: "LiveCall") -> None:
         super().__init__()
         self.call = call
+        # The start of the reply in progress, while its language is still unknown
+        self._held: list[LLMTextFrame] = []
+        self._decided = False
 
     async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
         await super().process_frame(frame, direction)
-        if direction is FrameDirection.DOWNSTREAM and isinstance(
-            frame, LLMTextFrame | TTSSpeakFrame
-        ):
-            lang = script_language(frame.text, self.call.language)
-            if lang and lang != self.call.language:
-                log.info("call %s: speaking %s now", self.call.call_id, lang)
-                self.call.language = lang
-                await self.push_frame(
-                    TTSUpdateSettingsFrame(
-                        delta=SarvamTTSService.Settings(language=PIPECAT_LANGUAGE[lang])
-                    )
-                )
+        if direction is not FrameDirection.DOWNSTREAM:
+            await self.push_frame(frame, direction)
+            return
+        if isinstance(frame, LLMTextFrame):
+            if self._decided:
+                await self.push_frame(frame, direction)  # the voice is chosen
+                return
+            self._held.append(frame)
+            text = "".join(f.text for f in self._held)
+            if has_indic(text) or len(text) >= LATIN_ENOUGH:
+                await self._release()
+            return
+        if isinstance(frame, TTSSpeakFrame):
+            # A whole line of ours (the opener, the goodbye): judged as one piece
+            await self._release()
+            await self._speak_in(script_language(frame.text, self.call.language))
+        elif isinstance(frame, LLMFullResponseStartFrame):
+            await self._release()
+            self._decided = False
+        elif isinstance(frame, LLMFullResponseEndFrame | EndFrame | CancelFrame):
+            await self._release()  # a short reply in Latin letters: it was English
+            self._decided = False
         await self.push_frame(frame, direction)
+
+    async def _release(self) -> None:
+        """Chooses the voice from the held start of the reply, then lets it through."""
+        if not self._held:
+            return
+        held, self._held = self._held, []
+        text = "".join(f.text for f in held)
+        await self._speak_in(script_language(text, self.call.language))
+        self._decided = True
+        for frame in held:
+            await self.push_frame(frame, FrameDirection.DOWNSTREAM)
+
+    async def _speak_in(self, lang: Language | None) -> None:
+        if lang is None or lang == self.call.language:
+            return
+        log.info("call %s: speaking %s now", self.call.call_id, lang)
+        self.call.language = lang
+        await self.push_frame(
+            TTSUpdateSettingsFrame(
+                delta=SarvamTTSService.Settings(language=PIPECAT_LANGUAGE[lang])
+            )
+        )
 
 
 def save_recording(call_id: str, audio: bytes, sample_rate: int, channels: int) -> str:
