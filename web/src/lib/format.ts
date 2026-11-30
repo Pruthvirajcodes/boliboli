@@ -1,6 +1,20 @@
-import type { Fact, Language } from "./types";
+import type { Fact, Intent, Language } from "./types";
 
 export const rupees = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+
+const LOOKING_FOR = { pg: "Single room PG", medicine: "Medicine", lab: "Lab test slot" } as const;
+
+/** The request restated cleanly. Rule-based in SIM mode; the LLM writes it in live mode. */
+export function rewrite(intent: Intent) {
+  const needs = intent.needs ?? [];
+  return [
+    `${LOOKING_FOR[intent.category]} in ${intent.area}`,
+    intent.budget ? `under ${rupees(intent.budget)}` : "",
+    needs.length ? `with ${needs.join(" and ").toLowerCase()}` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
 
 export const LANGUAGE: Record<Language, { native: string; name: string }> = {
   kn: { native: "ಕನ್ನಡ", name: "Kannada" },
