@@ -4,9 +4,10 @@
     decide  after a round of calls: finish, or phone more shops
     answer  arrange what the shops said into one answer
 
-Each step has plain rules that need no key (SIM mode uses only these) and a version
-where Sarvam's model does the judging, guided by the playbook. The model's reply is
-always validated, and anything it gets wrong falls back to the rules, field by field.
+In each step Sarvam's model does the judging, guided by the playbook. Its reply is
+always validated against plain rules (`rules_read`, `rules_decide`, `rules_answer`),
+and anything it gets wrong or can't answer falls back to them, field by field, so a
+bad reply or an outage never stalls a request.
 
 The founder's rules live here: ask the customer at most once, the budget is
 situational, and bargaining is off unless the customer explicitly asks for it.
@@ -663,10 +664,8 @@ def _calls_made(records: list[CallRecord]) -> str:
     return "\n".join(lines) or "(none yet)"
 
 
-async def read(session: aiohttp.ClientSession | None, ctx: Context, text: str) -> Read:
+async def read(session: aiohttp.ClientSession, ctx: Context, text: str) -> Read:
     """What the customer's message asks of us."""
-    if session is None:
-        return rules_read(ctx, text)
     try:
         english = text if text.isascii() else await sarvam.translate(session, text)
     except Exception:
@@ -748,7 +747,7 @@ async def read(session: aiohttp.ClientSession | None, ctx: Context, text: str) -
 
 
 async def decide(
-    session: aiohttp.ClientSession | None,
+    session: aiohttp.ClientSession,
     brief: Brief,
     records: list[CallRecord],
     round_no: int,
@@ -756,7 +755,7 @@ async def decide(
 ) -> Decision:
     """After a round: finish, or phone more shops. The caps are enforced here."""
     rules = rules_decide(brief, records, round_no, shops_left)
-    if session is None or shops_left <= 0 or round_no >= MAX_ROUNDS:
+    if shops_left <= 0 or round_no >= MAX_ROUNDS:
         return rules
     user = (
         f"The request: {brief.title}\nA complete answer: {brief.complete_when}\n\n"
@@ -784,7 +783,7 @@ async def decide(
 
 
 async def answer(
-    session: aiohttp.ClientSession | None,
+    session: aiohttp.ClientSession,
     brief: Brief,
     turn: int,
     records: list[CallRecord],
@@ -792,7 +791,7 @@ async def answer(
 ) -> Answer:
     """The final answer for a turn. Facts always come from the records, never the model."""
     rules = rules_answer(brief, turn, records, cached)
-    if session is None or not rules.items:
+    if not rules.items:
         return rules
     results = []
     for item in rules.items:

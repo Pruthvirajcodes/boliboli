@@ -104,7 +104,7 @@ def test_item_key_is_the_thing_without_place_budget_or_filler() -> None:
 
 @pytest.mark.anyio
 async def test_a_pg_request_asks_once_then_calls() -> None:
-    first = await master.read(None, Context(), PG)
+    first = master.rules_read(Context(), PG)
     assert first.action == "ask"
     assert first.questions == [
         "With food or without?",
@@ -126,7 +126,7 @@ async def test_a_pg_request_asks_once_then_calls() -> None:
 
     asked = " ".join(first.questions)
     ctx = Context(said=[("customer", PG), ("master", asked)], brief=brief, waiting=True)
-    second = await master.read(None, ctx, "with food, next week, for my sister")
+    second = master.rules_read(ctx, "with food, next week, for my sister")
     assert second.action == "call" and not second.questions
     assert second.brief is not None
     assert "with food, next week, for my sister" in second.brief.known[-1]
@@ -134,7 +134,7 @@ async def test_a_pg_request_asks_once_then_calls() -> None:
 
 @pytest.mark.anyio
 async def test_a_request_with_no_place_asks_where_first() -> None:
-    first = await master.read(None, Context(), "iPhone 13 screen repair")
+    first = master.rules_read(Context(), "iPhone 13 screen repair")
     assert first.action == "ask" and first.questions[0] == master.WHERE
     assert first.brief is not None and first.brief.budget is None
     ctx = Context(
@@ -145,14 +145,14 @@ async def test_a_request_with_no_place_asks_where_first() -> None:
         brief=first.brief,
         waiting=True,
     )
-    second = await master.read(None, ctx, "Koramangala, compatible is fine")
+    second = master.rules_read(ctx, "Koramangala, compatible is fine")
     assert second.action == "call" and second.brief is not None
     assert second.brief.area == "Koramangala"
 
 
 @pytest.mark.anyio
 async def test_just_call_calls_at_once_and_medicine_has_no_budget_talk() -> None:
-    read = await master.read(None, Context(), "dolo 650 in Indiranagar, just call")
+    read = master.rules_read(Context(), "dolo 650 in Indiranagar, just call")
     assert read.action == "call" and read.brief is not None
     assert read.brief.budget_policy == "never" and not read.brief.bargain
     assert read.brief.price_kind == "fixed" and read.brief.reuse_hours == 24
@@ -161,13 +161,11 @@ async def test_just_call_calls_at_once_and_medicine_has_no_budget_talk() -> None
 
 @pytest.mark.anyio
 async def test_a_budget_is_never_a_reason_to_bargain() -> None:
-    read = await master.read(
-        None, Context(), "2bhk flat in Andheri under 20k, just call"
-    )
+    read = master.rules_read(Context(), "2bhk flat in Andheri under 20k, just call")
     assert read.brief is not None
     assert read.brief.budget == 20000 and read.brief.bargain is False
-    asked = await master.read(
-        None, Context(), "2bhk flat in Andheri under 20k, bargain a bit, just call"
+    asked = master.rules_read(
+        Context(), "2bhk flat in Andheri under 20k, bargain a bit, just call"
     )
     assert asked.brief is not None and asked.brief.bargain is True
 
@@ -178,15 +176,15 @@ async def test_follow_ups_in_the_same_thread() -> None:
     ctx = Context(
         said=[("customer", PG)], brief=brief, records=[record(1, amount=14000)]
     )
-    more = await master.read(None, ctx, "not happy, try other shops")
+    more = master.rules_read(ctx, "not happy, try other shops")
     assert (more.action, more.more, more.fresh) == ("call", True, False)
-    fresh = await master.read(None, ctx, "call again for fresh prices")
+    fresh = master.rules_read(ctx, "call again for fresh prices")
     assert (fresh.action, fresh.fresh) == ("call", True)
-    new = await master.read(None, ctx, "also get me dolo 650 tablets in HSR, just call")
+    new = master.rules_read(ctx, "also get me dolo 650 tablets in HSR, just call")
     assert new.brief is not None and new.brief.scenario == "med-common" and not new.more
-    thanks = await master.read(None, ctx, "thanks!")
+    thanks = master.rules_read(ctx, "thanks!")
     assert thanks.action == "reply" and thanks.say
-    hello = await master.read(None, Context(), "hello")
+    hello = master.rules_read(Context(), "hello")
     assert hello.action == "reply" and "phone" in hello.say
 
 
@@ -195,7 +193,7 @@ async def test_an_answer_to_a_shops_question_calls_that_shop_back() -> None:
     brief = master.rules_brief(PG)
     stuck = record(2, "needs_info", question="Is food needed?")
     ctx = Context(brief=brief, records=[record(1, amount=14000), stuck], waiting=True)
-    read = await master.read(None, ctx, "yes, veg food")
+    read = master.rules_read(ctx, "yes, veg food")
     assert read.action == "call" and not read.more
     assert [(c.call_id, c.tell) for c in read.callbacks] == [("c2", "yes, veg food")]
 
@@ -211,13 +209,12 @@ async def test_decide_keeps_going_until_there_is_enough() -> None:
         record(2, "callback_later", callback_at="after 5 pm", name="Sri Lakshmi PG"),
         record(3, "no_answer"),
     ]
-    go = await master.decide(None, brief, round_one, 1, 5)
+    go = master.rules_decide(brief, round_one, 1, 5)
     assert not go.finish
     assert go.thinking == (
         "1 of 3 answered. Sri Lakshmi PG said to call back after 5 pm. Trying 3 more."
     )
-    enough = await master.decide(
-        None,
+    enough = master.rules_decide(
         brief,
         [
             *round_one,
@@ -234,9 +231,9 @@ async def test_decide_keeps_going_until_there_is_enough() -> None:
 async def test_decide_stops_at_the_caps() -> None:
     brief = master.rules_brief(PG)
     none = [record(1, "no_answer"), record(2, "busy")]
-    assert (await master.decide(None, brief, none, 1, 0)).finish  # nobody left to phone
-    assert (await master.decide(None, brief, none, master.MAX_ROUNDS, 9)).finish
-    assert not (await master.decide(None, brief, none, 1, 9)).finish
+    assert (master.rules_decide(brief, none, 1, 0)).finish  # nobody left to phone
+    assert (master.rules_decide(brief, none, master.MAX_ROUNDS, 9)).finish
+    assert not (master.rules_decide(brief, none, 1, 9)).finish
 
 
 @pytest.mark.anyio
@@ -247,7 +244,7 @@ async def test_decide_asks_the_customer_when_shops_all_ask_the_same_thing() -> N
         record(2, "needs_info", question="For a boy or a girl?"),
         record(3, "no_answer"),
     ]
-    decision = await master.decide(None, brief, round_one, 1, 6)
+    decision = master.rules_decide(brief, round_one, 1, 6)
     assert decision.finish and decision.ask == "Comfort Stay asked: Boys or girls?"
 
 
@@ -275,7 +272,7 @@ async def test_the_answer_puts_the_cheapest_first_and_says_so() -> None:
         ),
         verified_at="2026-11-28T10:00:00Z",  # type: ignore[arg-type]
     )
-    answer = await master.answer(None, brief, 1, records, [cached])
+    answer = master.rules_answer(brief, 1, records, [cached])
     assert [i.ref for i in answer.items] == ["c4", "k1", "c2", "c5", "c3", "c1"]
     assert (
         answer.lead
@@ -294,8 +291,8 @@ async def test_the_answer_is_honest_when_nobody_answered() -> None:
     brief = master.rules_brief(
         "ambulance from Koramangala to Manipal, basic, just call"
     )
-    answer = await master.answer(
-        None, brief, 1, [record(1, "no_answer"), record(2, "busy")], []
+    answer = master.rules_answer(
+        brief, 1, [record(1, "no_answer"), record(2, "busy")], []
     )
     assert answer.lead == "None of the 2 shops could answer."
     assert (
@@ -312,7 +309,7 @@ async def test_a_shop_phoned_twice_is_shown_once() -> None:
     again = record(1, amount=13500).model_copy(
         update={"call_id": "c1b", "callback": True}
     )
-    answer = await master.answer(None, brief, 2, [first, again], [])
+    answer = master.rules_answer(brief, 2, [first, again], [])
     assert [i.ref for i in answer.items] == ["c1b"] and answer.note is None
 
 
@@ -395,8 +392,8 @@ async def test_a_garbled_model_falls_back_to_the_rules(
 ) -> None:
     fake_chat(monkeypatch, reply)
     text = "dolo 650 in Indiranagar, just call"
-    assert await master.read(SESSION, Context(), text) == await master.read(
-        None, Context(), text
+    assert await master.read(SESSION, Context(), text) == master.rules_read(
+        Context(), text
     )
     brief = master.rules_brief(PG)
     records = [record(1, amount=14000), record(2, "no_answer")]

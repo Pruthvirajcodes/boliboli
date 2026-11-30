@@ -33,7 +33,7 @@ store = Store(
     settings.data_dir / "boliboli.db",
     ask_cooldown=timedelta(hours=settings.ask_cooldown_hours),
 )
-runner = Runner(store, discovery.MapsFinder(store), phone.PhoneDialer(), ai=True)
+runner = Runner(store, discovery.MapsFinder(store), phone.PhoneDialer())
 KEYS_NOT_SET = "API keys not set"
 
 

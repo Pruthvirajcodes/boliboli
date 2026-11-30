@@ -114,12 +114,8 @@ class Busy(Exception):
 class Runner:
     """Runs each customer message as a turn of the master agent."""
 
-    def __init__(
-        self, store: Store, finder: Finder, dialer: Dialer, *, ai: bool
-    ) -> None:
+    def __init__(self, store: Store, finder: Finder, dialer: Dialer) -> None:
         self.store, self.finder, self.dialer = store, finder, dialer
-        # With a model the master agent thinks with Sarvam; without, with the rules
-        self.ai = ai
         self.threads: dict[str, Thread] = {}
         self._tasks: set[asyncio.Task[None]] = set()
 
@@ -147,11 +143,8 @@ class Runner:
         thread.said.append(("customer", text))
         waiting = False
         try:
-            if self.ai:
-                async with aiohttp.ClientSession() as session:
-                    waiting = await self._turn(thread, turn, prior, text, session)
-            else:
-                waiting = await self._turn(thread, turn, prior, text, None)
+            async with aiohttp.ClientSession() as session:
+                waiting = await self._turn(thread, turn, prior, text, session)
         except Exception:
             log.exception("thread %s: turn %s failed", thread.id, turn)
             self._say(
@@ -238,7 +231,7 @@ class Runner:
         turn: int,
         prior: list[tuple[Role, str]],
         text: str,
-        session: aiohttp.ClientSession | None,
+        session: aiohttp.ClientSession,
     ) -> bool:
         """Runs the turn. Returns whether it ended on a question to the customer."""
         cooldown = settings.ask_cooldown_hours > 0

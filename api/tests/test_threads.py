@@ -123,7 +123,7 @@ def shops() -> Shops:
 def runner(monkeypatch: pytest.MonkeyPatch, shops: Shops, phone: Phone) -> Runner:
     monkeypatch.setattr(settings, "calls_per_round", 3)
     monkeypatch.setattr(settings, "ask_cooldown_hours", 24.0)
-    return Runner(Store(ask_cooldown=timedelta(hours=24)), shops, phone, ai=False)
+    return Runner(Store(ask_cooldown=timedelta(hours=24)), shops, phone)
 
 
 def use(monkeypatch: pytest.MonkeyPatch, m: Master) -> Master:
@@ -286,7 +286,7 @@ async def test_try_other_shops_calls_new_ones_and_says_so_when_none_are_left(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "calls_per_round", 3)
-    runner = Runner(Store(), Shops(5), Phone(), ai=False)
+    runner = Runner(Store(), Shops(5), Phone())
     use(
         monkeypatch,
         Master([call(brief=brief()), call(more=True), call(more=True)]),
@@ -306,7 +306,7 @@ async def test_try_other_shops_calls_new_ones_and_says_so_when_none_are_left(
     assert "every shop" in of(thread, MasterSaid, 3)[-1].text
 
     # Test numbers stand in for the next shops, so they can be phoned again
-    tests = Runner(Store(), Shops(2, "test"), Phone(), ai=False)
+    tests = Runner(Store(), Shops(2, "test"), Phone())
     use(monkeypatch, Master([call(brief=brief()), call(more=True)]))
     t = Thread()
     await tests.run_turn(t, "dolo 650 in HSR")

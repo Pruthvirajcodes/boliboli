@@ -132,7 +132,7 @@ def client(monkeypatch: pytest.MonkeyPatch, phone: Phone) -> Iterator[TestClient
     for name in ("read", "decide", "answer"):
         monkeypatch.setattr(threads.master, name, getattr(fake, name))
     store = Store(ask_cooldown=timedelta(hours=24))
-    monkeypatch.setattr(main, "runner", Runner(store, Shops(), phone, ai=False))
+    monkeypatch.setattr(main, "runner", Runner(store, Shops(), phone))
     with TestClient(main.app) as c:
         yield c
 
