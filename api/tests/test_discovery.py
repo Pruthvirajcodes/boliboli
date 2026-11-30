@@ -202,3 +202,12 @@ def test_test_shops_parse_and_their_tags(monkeypatch: pytest.MonkeyPatch) -> Non
     assert {s.area for s in shops} == {"Bengaluru"} and {s.source for s in shops} == {
         "test"
     }
+
+
+def test_a_place_inside_the_search_term_is_said_only_once() -> None:
+    brief = BRIEF.model_copy(
+        update={"call": "pharmacy near Indiranagar Bengaluru", "area": "Indiranagar"}
+    )
+    assert discovery.what_to_search(brief) == "pharmacy"
+    plain = BRIEF.model_copy(update={"call": "pharmacy", "area": "Indiranagar"})
+    assert discovery.query_key(brief) == discovery.query_key(plain)

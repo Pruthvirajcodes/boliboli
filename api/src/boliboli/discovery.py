@@ -165,8 +165,19 @@ def parse_places(items: list[dict[str, Any]], brief: Brief) -> list[Shop]:
     return [shop for _, _, shop in ranked]
 
 
+def what_to_search(brief: Brief) -> str:
+    """Who to phone, without a place: the model sometimes writes "pharmacy near
+    Indiranagar Bengaluru", and the place is added once, below."""
+    what = re.sub(
+        r"\s+(?:near|in|at|around)\s+.*$", "", brief.call, flags=re.IGNORECASE
+    )
+    return what.strip() or brief.call
+
+
 def query_key(brief: Brief) -> str:
-    return "|".join(p.strip().lower() for p in (brief.call, brief.area, brief.city))
+    return "|".join(
+        part.strip().lower() for part in (what_to_search(brief), brief.area, brief.city)
+    )
 
 
 async def search_maps(
@@ -174,7 +185,8 @@ async def search_maps(
 ) -> list[dict[str, Any]]:
     """One small Google Maps search. The area goes in the search string: as a
     locationQuery it returned the wrong neighbourhood."""
-    search = f"{brief.call} in {brief.area}" if brief.area else brief.call
+    what = what_to_search(brief)
+    search = f"{what} in {brief.area}" if brief.area else what
     body = {
         "searchStringsArray": [search],
         "locationQuery": f"{brief.city}, India",
