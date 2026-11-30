@@ -40,6 +40,8 @@ log = logging.getLogger("boliboli.threads")
 STOPPED = "Stopped. No more calls are being made."
 ABANDONED_AFTER = 60  # seconds a running turn may go unwatched before it is stopped
 SWEEP_EVERY = 10  # seconds
+IDLE_FOR = 6 * 3600  # seconds a finished, unwatched thread is kept in memory
+SUBSCRIBER_BACKLOG = 1000  # events a viewer may fall behind before it is dropped
 MAX_CALLS = 12  # shops phoned for one customer message, across all its rounds
 
 Role = Literal["customer", "master"]
@@ -71,31 +73,53 @@ class Thread:
     task: asyncio.Task[None] | None = field(default=None, repr=False)
     # When the last viewer left (monotonic seconds). None while someone is watching.
     unwatched_since: float | None = field(default_factory=time.monotonic)
-    _subscribers: set[asyncio.Queue[ThreadEvent]] = field(default_factory=set)
+    # When anything last happened here (monotonic seconds), for forgetting old chats
+    touched: float = field(default_factory=time.monotonic)
+    _subscribers: set[asyncio.Queue[ThreadEvent | None]] = field(default_factory=set)
 
     def emit(self, event: ThreadEvent) -> None:
         # Events go to every visitor: a test number never leaves the server
         if isinstance(event, CallStarted | CachedResult):
             event = event.model_copy(update={"shop": event.shop.public()})
         self.events.append(event)
+        self.touched = time.monotonic()
         if isinstance(event, TurnDone):
             self.busy = False
-        for queue in self._subscribers:
-            queue.put_nowait(event)
+        for queue in list(self._subscribers):
+            try:
+                queue.put_nowait(event)
+            except asyncio.QueueFull:
+                self._drop(queue)
 
-    def subscribe(self) -> asyncio.Queue[ThreadEvent]:
-        """Replays everything so far, then streams new events."""
-        queue: asyncio.Queue[ThreadEvent] = asyncio.Queue()
+    def subscribe(self) -> asyncio.Queue[ThreadEvent | None]:
+        """Replays everything so far, then streams new events. The queue is bounded:
+        a viewer who stops reading is dropped (it gets None) rather than held in
+        memory without limit."""
+        queue: asyncio.Queue[ThreadEvent | None] = asyncio.Queue(
+            maxsize=len(self.events) + SUBSCRIBER_BACKLOG
+        )
         for event in self.events:
             queue.put_nowait(event)
         self._subscribers.add(queue)
         self.unwatched_since = None
+        self.touched = time.monotonic()
         return queue
 
-    def unsubscribe(self, queue: asyncio.Queue[ThreadEvent]) -> None:
+    def unsubscribe(self, queue: asyncio.Queue[ThreadEvent | None]) -> None:
         self._subscribers.discard(queue)
         if not self._subscribers:
             self.unwatched_since = time.monotonic()
+
+    def _drop(self, queue: asyncio.Queue[ThreadEvent | None]) -> None:
+        """A viewer too far behind: forget what it hadn't read and tell it to go."""
+        while not queue.empty():
+            queue.get_nowait()
+        queue.put_nowait(None)
+        self.unsubscribe(queue)
+
+    @property
+    def watched(self) -> bool:
+        return bool(self._subscribers)
 
 
 @dataclass
@@ -182,14 +206,18 @@ class Runner:
         await asyncio.gather(*tasks, return_exceptions=True)
 
     def sweep(self, now: float | None = None) -> None:
-        """Stops turns nobody is watching any more: shops aren't phoned for a
-        customer who closed the page."""
+        """Stops turns nobody is watching any more (shops aren't phoned for a customer
+        who closed the page) and forgets threads that have been idle for hours."""
         now = time.monotonic() if now is None else now
         for thread in list(self.threads.values()):
             left = thread.unwatched_since
             if thread.busy and left is not None and now - left > ABANDONED_AFTER:
                 log.info("thread %s: nobody is watching, stopping its turn", thread.id)
                 self.stop(thread)
+            idle = not thread.busy and not thread.watched
+            if idle and now - thread.touched > IDLE_FOR:
+                # The app keeps its own copy of a finished chat; ours isn't needed
+                del self.threads[thread.id]
 
     async def watch(self) -> None:
         """Runs for the life of the app."""

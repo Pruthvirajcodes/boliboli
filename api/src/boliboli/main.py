@@ -192,9 +192,10 @@ async def thread_events(ws: WebSocket, thread_id: str) -> None:
     queue = thread.subscribe()
 
     async def pump() -> None:
-        while True:
-            event = await queue.get()
+        while (event := await queue.get()) is not None:
             await ws.send_text(EVENT.dump_json(event).decode())
+        # This viewer fell too far behind and was dropped: it can connect again
+        await ws.close(code=1013, reason="Too far behind")
 
     sender = asyncio.create_task(pump())
     try:
@@ -202,8 +203,8 @@ async def thread_events(ws: WebSocket, thread_id: str) -> None:
             await (
                 ws.receive_text()
             )  # nothing is expected; this notices the client leaving
-    except WebSocketDisconnect:
-        pass
+    except (WebSocketDisconnect, RuntimeError):
+        pass  # the client left, or we closed a viewer that fell behind
     finally:
         sender.cancel()
         with contextlib.suppress(asyncio.CancelledError, Exception):

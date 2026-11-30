@@ -617,3 +617,48 @@ async def test_the_thread_remembers_it_has_asked_until_the_need_changes(
     await runner.run_turn(thread, "also 25 kg rice")  # a different need, asked afresh
     assert m.contexts[3].asked and thread.asked and thread.request_turn == 4
     assert of(thread, MasterSaid)[-1].questions == ["How much?"]
+
+
+@pytest.mark.anyio
+async def test_a_chat_idle_for_hours_is_forgotten_but_never_a_live_one(
+    runner: Runner, phone: Phone, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use(monkeypatch, Master([call(brief=brief(f"item {i}")) for i in range(3)]))
+    old, watched = runner.start("dolo"), runner.start("crocin")
+    assert old.task is not None and watched.task is not None
+    await asyncio.gather(old.task, watched.task)
+    queue = watched.subscribe()  # someone still has this one open
+    phone.hold = asyncio.Event()
+    running = runner.start("zincovit")
+    await until(lambda: len(phone.calls) == 9)
+
+    later = time.monotonic() + threads.IDLE_FOR + 60
+    runner.sweep(later - 3600)
+    assert set(runner.threads) == {old.id, watched.id, running.id}  # not yet
+    running.subscribe()  # so the sweep doesn't stop it as abandoned
+    runner.sweep(later)
+    assert set(runner.threads) == {watched.id, running.id}
+
+    watched.unsubscribe(queue)
+    runner.sweep(later)
+    assert set(runner.threads) == {running.id}
+    await runner.shutdown()
+
+
+def test_a_viewer_that_stops_reading_is_dropped_not_held_in_memory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(threads, "SUBSCRIBER_BACKLOG", 3)
+    thread = Thread()
+    thread.emit(TurnDone(turn=1))
+    slow, reading = thread.subscribe(), thread.subscribe()
+    assert slow.maxsize == 4  # the replay, plus the backlog allowed
+    for turn in range(2, 9):
+        thread.emit(TurnDone(turn=turn))
+        while not reading.empty():
+            reading.get_nowait()  # this viewer keeps up
+    assert slow.qsize() == 1 and slow.get_nowait() is None  # told to go
+    assert thread.watched and reading in thread._subscribers
+    thread.emit(TurnDone(turn=9))
+    assert slow.empty()  # and nothing more is kept for it
+    assert reading.get_nowait() == TurnDone(turn=9)
