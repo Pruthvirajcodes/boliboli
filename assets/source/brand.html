@@ -1,0 +1,107 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face{font-family:G;src:local("Geist Bold"),url("file:///Users/codetorso/Library/Fonts/Geist-Bold.otf");font-weight:700}
+@font-face{font-family:G;src:local("Geist ExtraBold"),url("file:///Users/codetorso/Library/Fonts/Geist-ExtraBold.otf");font-weight:800}
+@font-face{font-family:G;src:local("Geist Medium"),url("file:///Users/codetorso/Library/Fonts/Geist-Medium.otf");font-weight:500}
+@font-face{font-family:G;src:local("Geist SemiBold"),url("file:///Users/codetorso/Library/Fonts/Geist-SemiBold.otf");font-weight:600}
+html,body{margin:0;padding:0;background:transparent}
+body{font-family:G,system-ui,sans-serif}
+.banner{position:relative;width:1536px;height:512px;overflow:hidden;border-radius:32px;background:var(--bg);color:var(--fg)}
+.word{position:absolute;left:92px;top:150px;font-weight:800;font-size:148px;letter-spacing:-4px;line-height:1}
+.tag{position:absolute;left:98px;top:322px;font-weight:500;font-size:34px;letter-spacing:-.4px}
+.pill{position:absolute;left:700px;width:392px;box-sizing:border-box;justify-content:center;top:226px;height:60px;padding:0 22px;border-radius:30px;display:flex;align-items:center;
+  font-weight:600;font-size:23px;background:var(--pillbg);color:var(--pillfg);white-space:nowrap}
+.chip{position:absolute;left:1172px;width:316px;font-variant-numeric:tabular-nums;height:60px;border-radius:18px;display:flex;align-items:center;justify-content:space-between;
+  padding:0 20px;box-sizing:border-box;font-size:23px;font-weight:600;border:2.5px solid var(--line);color:var(--fg)}
+.chip .l{font-size:21px;opacity:.75;font-weight:500}
+.chip.win{background:var(--acc);border-color:var(--acc);color:var(--accfg)}
+.chip.win .l{opacity:.85}
+.chip s{text-decoration:none;opacity:.6;font-weight:500;margin-right:8px}
+svg.fan{position:absolute;left:0;top:0}
+</style></head><body>
+<div id="root"></div>
+<script>
+const T={
+ final:{bg:"#FFC52E",fg:"#141B3D",line:"#141B3D",acc:"#141B3D",accfg:"#FFC52E",pillbg:"#141B3D",pillfg:"#FFC52E"},
+ chip:{bg:"#141B3D",fg:"#FFFFFF",line:"rgba(255,255,255,.35)",acc:"#FFC52E",accfg:"#141B3D",pillbg:"#FFFFFF",pillfg:"#141B3D"},
+ chipy:{bg:"#FFC52E",fg:"#141B3D",line:"#141B3D",acc:"#141B3D",accfg:"#FFC52E",pillbg:"#141B3D",pillfg:"#FFC52E"},
+ bfan:{bg:"#141B3D",fg:"#FFFFFF",line:"rgba(255,255,255,.35)",acc:"#FFC52E",accfg:"#141B3D",pillbg:"#FFFFFF",pillfg:"#141B3D"},
+ bfany:{bg:"#FFC52E",fg:"#141B3D",line:"#141B3D",acc:"#141B3D",accfg:"#FFC52E",pillbg:"#141B3D",pillfg:"#FFC52E"},
+ echo:{bg:"#FFC52E",fg:"#141B3D",line:"#141B3D",acc:"#141B3D",accfg:"#FFC52E",pillbg:"#141B3D",pillfg:"#FFC52E"},
+ fan:{bg:"#141B3D",fg:"#FFFFFF",line:"rgba(255,255,255,.35)",acc:"#FFC52E",accfg:"#141B3D",pillbg:"#FFFFFF",pillfg:"#141B3D"},
+ wave:{bg:"#F4F5FB",fg:"#141B3D",line:"rgba(20,27,61,.22)",acc:"#FF5B3A",accfg:"#FFFFFF",pillbg:"#141B3D",pillfg:"#FFFFFF"},
+};
+function icon(d,size){
+ const ink="#141B3D",yel="#FFC52E",cor="#FF5B3A";
+ if(d==="echo") return `<svg width="${size}" height="${size}" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" rx="232" fill="${yel}"/>
+  <rect x="352" y="232" width="440" height="330" rx="165" fill="none" stroke="${ink}" stroke-width="54"/>
+  <path d="M397 462h270a165 165 0 0 1 0 330H420l-118 92 26-118a165 165 0 0 1 69-304z" fill="${ink}"/>
+ </svg>`;
+ if(d==="fan") return `<svg width="${size}" height="${size}" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" rx="232" fill="${ink}"/>
+  <g fill="none" stroke="#fff" stroke-width="54" stroke-linecap="round">
+   <path d="M300 512C470 512 520 292 716 292"/><path d="M300 512H716"/><path d="M300 512C470 512 520 732 716 732"/>
+  </g>
+  <circle cx="300" cy="512" r="86" fill="${yel}"/>
+  <circle cx="748" cy="292" r="44" fill="#fff"/><circle cx="748" cy="512" r="44" fill="#fff"/><circle cx="748" cy="732" r="44" fill="${yel}"/>
+ </svg>`;
+ if(d==="bfan"||d==="bfany"){const bg=d==="bfan"?ink:yel,fg=d==="bfan"?"#fff":ink,end=d==="bfan"?yel:"#fff";
+  return `<svg width="${size}" height="${size}" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" rx="232" fill="${bg}"/>
+  <path d="M262 352h150a110 110 0 0 1 0 220H330l-78 66 14-74a110 110 0 0 1 -4-212z" fill="${fg}"/>
+  <g fill="none" stroke="${fg}" stroke-width="46" stroke-linecap="round">
+   <path d="M522 462C620 462 630 300 724 300"/><path d="M522 462H724"/><path d="M522 462C620 462 630 624 724 624"/>
+  </g>
+  <circle cx="760" cy="300" r="40" fill="${fg}"/><circle cx="760" cy="462" r="40" fill="${fg}"/><circle cx="760" cy="624" r="40" fill="${end}"/>
+ </svg>`}
+ if(d==="chip"||d==="chipy"){const bg=d==="chip"?ink:yel,fg=d==="chip"?"#fff":ink,win=d==="chip"?yel:"#fff";
+  const ys=[318,512,706];
+  return `<svg width="${size}" height="${size}" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" rx="232" fill="${bg}"/>
+  <path d="M318 390h80a122 122 0 0 1 0 244h-60l-96 70 18-84a122 122 0 0 1 58-230z" fill="${fg}"/>
+  <g fill="none" stroke="${fg}" stroke-width="40" stroke-linecap="round">
+   ${ys.map(y=>`<path d="M520 512C590 512 580 ${y} 650 ${y}"/>`).join("")}
+  </g>
+  ${ys.map((y,i)=>`<rect x="640" y="${y-40}" width="200" height="80" rx="40" fill="${i==2?win:fg}"/>`).join("")}
+ </svg>`}
+ if(d==="final"){const ys=[340,512,684];
+  return `<svg width="${size}" height="${size}" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" rx="232" fill="${yel}"/>
+  <path d="M330 352h80a160 160 0 0 1 0 320h-64l-132 98 26-118a160 160 0 0 1 90-300z" fill="${ink}"/>
+  <g fill="none" stroke="${ink}" stroke-width="46" stroke-linecap="round" stroke-linejoin="round">
+   <path d="M560 512H612"/>${ys.map(y=>`<path d="M612 512C668 512 668 ${y} 744 ${y}"/>`).join("")}
+  </g>
+  <circle cx="780" cy="340" r="50" fill="${ink}"/><circle cx="780" cy="512" r="50" fill="${ink}"/>
+  <circle cx="780" cy="684" r="64" fill="${ink}"/><circle cx="780" cy="684" r="30" fill="${yel}"/>
+ </svg>`}
+ if(d==="wave"){const h=[150,300,440,250,130];let b="";h.forEach((v,i)=>{b+=`<rect x="${312+i*86}" y="${470-v/2}" width="56" height="${v}" rx="28" fill="${i==2?yel:'#fff'}"/>`});
+ return `<svg width="${size}" height="${size}" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" rx="232" fill="${cor}"/>
+  <path d="M300 200h424a120 120 0 0 1 120 120v300a120 120 0 0 1-120 120H420l-150 120 22-130a120 120 0 0 1-112-120V320a120 120 0 0 1 120-120z" fill="${ink}"/>
+  ${b}</svg>`}
+}
+function banner(d){
+ const t=T[d],v=Object.entries(t).map(([k,x])=>`--${k}:${x}`).join(";");
+ const ys=[132,226,320],x0=1092,x1=1172;
+ const paths=ys.map(y=>`<path d="M${x0} 256C${x0+50} 256 ${x1-50} ${y+30} ${x1} ${y+30}" fill="none" stroke="${t.line}" stroke-width="3" stroke-linecap="round"/>`).join("");
+ return `<div class="banner" style="${v}">
+  <svg class="fan" width="1536" height="512">${paths}</svg>
+  <div class="word">boliboli</div>
+  <div class="tag">Say it once. We call every shop.</div>
+  <div class="pill">PG in Koramangala, under ₹14k</div>
+  <div class="chip" style="top:${ys[0]}px"><span class="l">ಕನ್ನಡ</span><span>₹14,000</span></div>
+  <div class="chip" style="top:${ys[1]}px"><span class="l">हिंदी</span><span>₹13,500</span></div>
+  <div class="chip win" style="top:${ys[2]}px"><span class="l">தமிழ்</span><span><s>₹13,000 →</s>₹12,500</span></div>
+ </div>`;
+}
+const [mode,d]=(location.hash.slice(1)||"board").split(":");
+const root=document.getElementById("root");
+if(mode==="icon") root.innerHTML=icon(d,1024);
+else if(mode==="banner") root.innerHTML=banner(d);
+else{document.body.style.background="#ddd";root.style.cssText="padding:40px;display:grid;gap:40px";
+ root.innerHTML=["final"].map(d=>`<div style="display:flex;gap:40px;align-items:center">
+  <div style="display:grid;gap:16px">${icon(d,200)}<div style="display:flex;gap:16px">${icon(d,64)}${icon(d,32)}</div></div>
+  <div style="zoom:.62">${banner(d)}</div></div>`).join("");}
+</script></body></html>
