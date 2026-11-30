@@ -39,6 +39,8 @@ from .threads import Thread
 log = logging.getLogger("boliboli.phone")
 
 PLIVO_CALL = "https://api.plivo.com/v1/Account/{}/Call/"
+# A call that hasn't been answered yet is cancelled by the id of the request that made it
+PLIVO_REQUEST = "https://api.plivo.com/v1/Account/{}/Request/"
 PLIVO_TIMEOUT = aiohttp.ClientTimeout(total=15)
 RING_SECONDS = 30
 NO_ANSWER_AFTER = 45  # seconds, in case Plivo's hangup webhook never reaches us
@@ -71,6 +73,9 @@ class LiveCall:
     session: aiohttp.ClientSession
     # Set by pipeline.run_call while the audio is connected
     stop: Callable[[], Awaitable[None]] | None = None
+    # Plivo's id for our request to place the call: all we have until it is answered
+    request_uuid: str | None = None
+    # Plivo's id for the call itself, known once its audio stream connects
     plivo_uuid: str | None = None
     connected: bool = False
     connected_at: float | None = None
@@ -158,6 +163,7 @@ class LiveCall:
                     log.error("call %s: Plivo refused: %s", self.call_id, r.status)
                     self.fail("failed", f"Couldn't place the call ({r.status})")
                     return
+                self.request_uuid = await _request_uuid(r)
         except (aiohttp.ClientError, TimeoutError) as e:
             log.error("call %s: placing it failed: %s", self.call_id, type(e).__name__)
             self.fail("failed", "Couldn't place the call")
@@ -184,14 +190,18 @@ class LiveCall:
         await self.hang_up_line()
 
     async def hang_up_line(self) -> None:
-        """Make sure the phone line is closed. A 404 just means it already is."""
-        if not self.plivo_uuid:
+        """Make sure the phone line is closed: the call if it was answered, or the
+        request if it is still ringing. A 404 just means it already is."""
+        account = settings.plivo_auth_id
+        if self.plivo_uuid:
+            url = f"{PLIVO_CALL.format(account)}{self.plivo_uuid}/"
+        elif self.request_uuid:
+            url = f"{PLIVO_REQUEST.format(account)}{self.request_uuid}/"
+        else:
             return
         try:
             async with self.session.delete(
-                f"{PLIVO_CALL.format(settings.plivo_auth_id)}{self.plivo_uuid}/",
-                auth=self._auth(),
-                timeout=PLIVO_TIMEOUT,
+                url, auth=self._auth(), timeout=PLIVO_TIMEOUT
             ):
                 pass
         except (aiohttp.ClientError, TimeoutError):
@@ -262,6 +272,18 @@ async def hang_up_all() -> None:
         call.finish(call.outcome or "failed", "Stopped")
 
 
+async def _request_uuid(reply: aiohttp.ClientResponse) -> str | None:
+    """The id in Plivo's reply to "make a call", if it sent one we can read."""
+    try:
+        data = await reply.json(content_type=None)
+    except (ValueError, aiohttp.ClientError):
+        return None
+    value = data.get("request_uuid") if isinstance(data, dict) else None
+    if isinstance(value, list):  # one id per number dialled; we dial one
+        value = value[0] if value else None
+    return value if isinstance(value, str) and value else None
+
+
 LINE_HEADLINE: dict[Outcome, str] = {
     "busy": "Line busy",
     "no_answer": "No answer",
@@ -318,6 +340,9 @@ class PhoneDialer:
             CALLS.pop(call.call_id, None)
             if not call.finished:  # never leave the card open
                 call.finish("failed", "The call dropped")
+        if not call.connected:
+            # Nobody picked up, or we gave up waiting: make sure it stops ringing
+            await call.hang_up_line()
         if not call.connected or not record.lines:
             outcome: Outcome = call.line_outcome or call.outcome or "failed"
             return CallSummary(

@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import Iterator
-from typing import cast
+from typing import Self, cast
 
 import aiohttp
 import pytest
@@ -294,3 +294,97 @@ async def test_shutdown_hangs_up_every_open_line(
     ]
     await phone.hang_up_all()  # nothing open now
     assert hung == [open_call.call_id]
+
+
+class Reply:
+    def __init__(self, status: int, body: object) -> None:
+        self.status, self.body = status, body
+
+    async def json(self, content_type: str | None = None) -> object:
+        return self.body
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        return None
+
+
+class Plivo:
+    """Stands in for Plivo's API: remembers what was asked of it. No calls are placed."""
+
+    def __init__(self, reply: object) -> None:
+        self.reply = reply
+        self.posted: list[str] = []
+        self.deleted: list[str] = []
+
+    def post(self, url: str, **_: object) -> Reply:
+        self.posted.append(url)
+        return Reply(201, self.reply)
+
+    def delete(self, url: str, **_: object) -> Reply:
+        self.deleted.append(url)
+        return Reply(204, None)
+
+
+@pytest.mark.anyio
+async def test_a_call_that_is_still_ringing_can_be_cancelled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "plivo_auth_id", "ACCT")
+    monkeypatch.setattr(settings, "public_url", "https://boli.example")
+    monkeypatch.setattr(phone, "NO_ANSWER_AFTER", 60)
+    plivo = Plivo({"message": "call fired", "request_uuid": "req-1", "api_id": "x"})
+    call = live_call(Thread())
+    call.session = cast(aiohttp.ClientSession, plivo)
+    await call.place()
+    assert call.request_uuid == "req-1" and call.plivo_uuid is None
+
+    await call.hang_up_line()  # nobody has picked up: cancel the request
+    assert plivo.deleted == ["https://api.plivo.com/v1/Account/ACCT/Request/req-1/"]
+
+    call.plivo_uuid = "call-9"  # once it is answered, the call itself is hung up
+    await call.hang_up_line()
+    assert plivo.deleted[-1] == "https://api.plivo.com/v1/Account/ACCT/Call/call-9/"
+    call.finish("failed")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("reply", [{"request_uuid": ["req-7"]}, {}, "not json", None])
+async def test_plivos_reply_is_read_carefully(
+    monkeypatch: pytest.MonkeyPatch, reply: object
+) -> None:
+    monkeypatch.setattr(phone, "NO_ANSWER_AFTER", 60)
+    plivo = Plivo(reply)
+    call = live_call(Thread())
+    call.session = cast(aiohttp.ClientSession, plivo)
+    await call.place()
+    assert call.request_uuid == ("req-7" if isinstance(reply, dict) and reply else None)
+    await call.hang_up_line()
+    assert len(plivo.deleted) == (1 if call.request_uuid else 0)
+    call.finish("failed")
+
+
+@pytest.mark.anyio
+async def test_a_call_nobody_answers_stops_ringing_when_we_give_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def opener(*_: object, **__: object) -> tuple[str, str]:
+        return "नमस्ते", "Hello"
+
+    plivo = Plivo({"request_uuid": "req-2"})
+    real_place = phone.LiveCall.place
+
+    async def place(self: phone.LiveCall) -> None:
+        self.session = cast(aiohttp.ClientSession, plivo)
+        await real_place(self)
+
+    monkeypatch.setattr(sarvam, "make_opener", opener)
+    monkeypatch.setattr(phone.LiveCall, "place", place)
+    monkeypatch.setattr(phone, "NO_ANSWER_AFTER", 0.01)  # our own no-answer timer
+    record = CallRecord(call_id="t-6", shop=SHOP, turn=1, round=1)
+    summary = await phone.PhoneDialer().call(Thread(), BRIEF, record)
+    assert summary.outcome == "no_answer"
+    assert plivo.deleted == [
+        f"https://api.plivo.com/v1/Account/{settings.plivo_auth_id}/Request/req-2/"
+    ]
