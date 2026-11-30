@@ -532,3 +532,22 @@ async def test_only_so_many_turns_run_at_once(
         runner.post(two, "try other shops")
     assert not two.busy
     await runner.shutdown()
+
+
+@pytest.mark.anyio
+async def test_other_shops_leaves_alone_a_shop_someone_just_asked(
+    runner: Runner, shops: Shops, phone: Phone, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shops.shops = shops.shops[:3]
+    use(monkeypatch, Master([call(brief=brief()), call(more=True)]))
+    thread = Thread()
+    await runner.run_turn(thread, "dolo 650 in HSR")
+    assert thread.shops_left == []
+
+    # Two more shops turn up; another customer's call reached one of them an hour ago
+    shops.shops += [shop(3), shop(4)]
+    asked = CallRecord(call_id="other-0", shop=shop(4), turn=1, round=1)
+    asked.summary = CallSummary(outcome="refused", headline="Didn't want to talk")
+    runner.store.save_result(brief(), asked)
+    await runner.run_turn(thread, "try other shops")
+    assert [e.shop.id for e in of(thread, CallStarted, 2)] == ["s3"]

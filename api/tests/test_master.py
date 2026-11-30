@@ -538,3 +538,27 @@ def test_a_test_number_never_reaches_the_answer() -> None:
         "Shop 1": "",
         "Shop 2": "+919800000002",
     }
+
+
+@pytest.mark.anyio
+async def test_the_model_says_whether_a_follow_up_means_other_shops(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ctx = Context(
+        said=[("customer", PG)],
+        brief=master.rules_brief(PG),
+        records=[record(1, amount=14000)],
+    )
+    follow_up = "and does that include the wifi?"
+    assert master.rules_read(ctx, follow_up).more  # the rules' catch-all guess
+
+    fake_chat(monkeypatch, {"action": "call", "more": False})
+    assert not (
+        await master.read(SESSION, ctx, follow_up)
+    ).more  # the model is believed
+    fake_chat(monkeypatch, {"action": "call", "more": True})
+    assert (await master.read(SESSION, ctx, follow_up)).more
+    fake_chat(monkeypatch, {"action": "call"})  # it didn't say: the rules' guess stands
+    assert (await master.read(SESSION, ctx, follow_up)).more
+    fake_chat(monkeypatch, {"action": "call", "more": "yes"})  # not a yes or no
+    assert (await master.read(SESSION, ctx, follow_up)).more

@@ -771,11 +771,15 @@ async def read(session: aiohttp.ClientSession, ctx: Context, text: str) -> Read:
         _callbacks(raw.get("callbacks"), ctx.records, lambda _model: text)
         or rules.callbacks
     )
+    # The rules call any follow-up they can't place "more shops". The model read the
+    # whole conversation: when it says whether this is that, it is believed.
+    said_more = raw.get("more")
+    more = said_more if isinstance(said_more, bool) else rules.more
     return Read(
         action="call",
         brief=brief,
         fresh=raw.get("fresh") is True or rules.fresh,
-        more=(raw.get("more") is True or rules.more) and not callbacks,
+        more=more and not callbacks,
         callbacks=callbacks,
     )
 

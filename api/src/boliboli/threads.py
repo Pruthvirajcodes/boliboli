@@ -393,7 +393,11 @@ class Runner:
                     s
                     for s in found.shops
                     # test numbers stand in for whichever shops come next
-                    if s.source == "test" or s.phone not in called
+                    if (s.source == "test" or s.phone not in called)
+                    # and a shop someone else just asked the same thing is left alone
+                    and not (
+                        cooldown and self.store.asked_recently(s.phone, brief.item)
+                    )
                 ]
             if not thread.shops_left:
                 self._say(
