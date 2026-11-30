@@ -1,23 +1,40 @@
 @import "tailwindcss";
-@import "@fontsource-variable/geist";
+@import "@fontsource-variable/plus-jakarta-sans";
+@import "@fontsource-variable/anek-latin";
+@import "@fontsource-variable/anek-kannada";
+@import "@fontsource-variable/anek-devanagari";
+@import "@fontsource-variable/anek-tamil";
+@import "@fontsource-variable/anek-telugu";
+@import "@fontsource-variable/anek-malayalam";
+@import "@fontsource-variable/anek-bangla";
 
 @theme {
-  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
-  --color-booth: #ffc52e;
-  --color-booth-soft: #fff3cf;
+  --font-sans: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  /* One family drawn for every Indian script, so each language looks like the same voice. */
+  --font-display:
+    "Anek Latin Variable", "Anek Kannada Variable", "Anek Devanagari Variable",
+    "Anek Tamil Variable", "Anek Telugu Variable", "Anek Malayalam Variable",
+    "Anek Bangla Variable", var(--font-sans);
+  --color-sky: #4f8dff;
+  --color-brand: #2f66f6;
+  --color-brand-deep: #1638c4;
+  --color-brand-mid: #c3d0ff;
+  --color-brand-soft: #e8edff;
   --color-ink: #141b3d;
-  --color-ink-soft: #5b6283;
-  --color-paper: #fffbf0;
-  --color-line: #ece4cc;
+  --color-ink-soft: #636a86;
+  --color-paper: #eef0f5;
+  --color-line: #e2e5ee;
   --color-win: #12805c;
   --color-miss: #b4432f;
 }
 
-html,
-body {
-  background: var(--color-paper);
+/* White app. The backdrop lives on <html> so the ambient layers can sit
+   between it and the page. */
+html {
   color: var(--color-ink);
   -webkit-tap-highlight-color: transparent;
+  background: #ffffff;
+  min-height: 100%;
 }
 
 body {
@@ -26,15 +43,89 @@ body {
 }
 
 :focus-visible {
-  outline: 3px solid var(--color-ink);
-  outline-offset: 2px;
+  outline: 3px solid var(--color-brand);
+  outline-offset: 3px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+/* The mic: a glossy blue disc, the one bold object on the page. */
+.mic-disc {
+  background:
+    radial-gradient(60% 45% at 35% 22%, rgb(255 255 255 / 0.55) 0%, rgb(255 255 255 / 0) 100%),
+    radial-gradient(
+      circle at 50% 60%,
+      #5b8cff 0%,
+      var(--color-brand) 55%,
+      var(--color-brand-deep) 100%
+    );
+  box-shadow:
+    inset 0 -6px 14px rgb(10 30 120 / 0.45),
+    inset 0 2px 0 rgb(255 255 255 / 0.55),
+    0 18px 40px -12px rgb(47 102 246 / 0.7),
+    0 4px 10px -4px rgb(20 27 61 / 0.3);
+}
+
+/* Quiet white surfaces that sit on the page. */
+.glass {
+  background: rgb(255 255 255 / 0.8);
+  box-shadow:
+    inset 0 0 0 1px var(--color-line),
+    0 6px 20px -14px rgb(20 27 61 / 0.3);
+  backdrop-filter: blur(10px);
+}
+
+/* Ambient life: slow colour washes, drifting letters, a breathing mic. */
+@keyframes drift-a {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1);
   }
+  50% {
+    transform: translate(12%, 8%) scale(1.15);
+  }
+}
+@keyframes drift-b {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1.1);
+  }
+  50% {
+    transform: translate(-10%, -12%) scale(0.95);
+  }
+}
+@keyframes float-up {
+  0% {
+    transform: translateY(0) rotate(0deg);
+    opacity: 0;
+  }
+  15%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-140px) rotate(8deg);
+    opacity: 0;
+  }
+}
+@keyframes breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.5;
+  }
+  50% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+}
+.wash-a {
+  animation: drift-a 18s ease-in-out infinite;
+}
+.wash-b {
+  animation: drift-b 23s ease-in-out infinite;
+}
+.glyph {
+  animation: float-up linear infinite;
+}
+.breathe {
+  animation: breathe 3.2s ease-out infinite;
 }

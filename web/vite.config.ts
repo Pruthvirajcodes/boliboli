@@ -36,8 +36,8 @@ export default defineConfig({
         name: "boliboli",
         short_name: "boliboli",
         description: "Say it once. We call every shop.",
-        theme_color: "#FFC52E",
-        background_color: "#FFFBF0",
+        theme_color: "#FFFFFF",
+        background_color: "#FFFFFF",
         display: "standalone",
         icons: [
           { src: "icon-192.png", sizes: "192x192", type: "image/png" },
