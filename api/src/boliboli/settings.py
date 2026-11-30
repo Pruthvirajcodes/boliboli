@@ -17,7 +17,8 @@ class Settings(BaseSettings):
     plivo_auth_token: str = ""
     plivo_from_number: str = ""
     public_url: str = ""
-    # Consenting test numbers live mode calls: "+91…:hi:Comfort Stay PG,+91…:kn:Sri Lakshmi PG"
+    # Consenting test numbers live mode calls: "+91…:hi:Comfort Stay PG:pg,+91…:kn:Sri Lakshmi PG"
+    # (an optional :category limits a number to searches of that category)
     test_shops: str = ""
     # Skip a number asked the same question within this many hours (0 while testing)
     ask_cooldown_hours: float = 24

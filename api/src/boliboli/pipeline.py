@@ -20,7 +20,9 @@ from pipecat.frames.frames import (
     Frame,
     FunctionCallResultProperties,
     InputAudioRawFrame,
+    InterimTranscriptionFrame,
     LLMMessagesAppendFrame,
+    ProposedUserStartedSpeakingFrame,
     TTSSpeakFrame,
 )
 from pipecat.pipeline.pipeline import Pipeline
@@ -42,7 +44,13 @@ from pipecat.transports.websocket.fastapi import (
     FastAPIWebsocketParams,
     FastAPIWebsocketTransport,
 )
-from pipecat.turns.user_turn_strategies import ExternalUserTurnStrategies
+from pipecat.turns.user_start.external_user_turn_start_strategy import (
+    ExternalUserTurnStartStrategy,
+)
+from pipecat.turns.user_stop.external_user_turn_stop_strategy import (
+    ExternalUserTurnStopStrategy,
+)
+from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 
 from .models import Language
@@ -55,6 +63,10 @@ if TYPE_CHECKING:
 log = logging.getLogger("boliboli.pipeline")
 
 RATE = 8000  # phone audio
+# How long a shopkeeper's pause must last before the agent answers. Sarvam ends a turn
+# at the first short pause, so "₹10,000... [breath] ...with notes" became two turns
+# and two replies.
+TURN_HOLD = 1.0  # seconds
 CALL_LIMIT = 150  # seconds per answered call
 PIPECAT_LANGUAGE: dict[Language, PipecatLanguage] = {
     "hi": PipecatLanguage.HI,
@@ -77,6 +89,55 @@ END_CALL = FunctionSchema(
     properties={},
     required=[],
 )
+
+
+class HoldingTurnStop(ExternalUserTurnStopStrategy):
+    """Sarvam's end-of-turn, confirmed only after TURN_HOLD seconds of quiet.
+
+    If the shopkeeper speaks again during the hold, the turn stays open and the next
+    end-of-turn starts a new hold, so the agent answers the whole thought once.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._hold: asyncio.Task | None = None
+
+    async def report_user_turn_stopped(self, **kwargs) -> None:
+        await self._cancel_hold()
+        self._hold = self.create_task(self._confirm(kwargs), f"{self}::hold")
+
+    async def _confirm(self, kwargs: dict) -> None:
+        await asyncio.sleep(TURN_HOLD)
+        self._hold = None
+        await super().report_user_turn_stopped(**kwargs)
+
+    async def _cancel_hold(self) -> None:
+        if self._hold:
+            task, self._hold = self._hold, None
+            await self.cancel_task(task)
+
+    async def process_frame(self, frame: Frame) -> None:
+        if isinstance(
+            frame, ProposedUserStartedSpeakingFrame | InterimTranscriptionFrame
+        ):
+            await self._cancel_hold()  # still talking
+        await super().process_frame(frame)
+
+    async def handle_user_turn_stopped(self) -> None:
+        await self._cancel_hold()
+        await super().handle_user_turn_stopped()
+
+    async def cleanup(self) -> None:
+        await self._cancel_hold()
+        await super().cleanup()
+
+
+def turn_strategies() -> UserTurnStrategies:
+    """Sarvam starts and ends turns; the shop can't interrupt the agent."""
+    return UserTurnStrategies(
+        start=[ExternalUserTurnStartStrategy(enable_interruptions=False)],
+        stop=[HoldingTurnStop()],
+    )
 
 
 class VendorTap(FrameProcessor):
@@ -133,9 +194,7 @@ async def run_call(ws: WebSocket, call: "LiveCall") -> None:
     )
     turns = LLMContextAggregatorPair(
         context,
-        user_params=LLMUserAggregatorParams(
-            user_turn_strategies=ExternalUserTurnStrategies(enable_interruptions=False)
-        ),
+        user_params=LLMUserAggregatorParams(user_turn_strategies=turn_strategies()),
     )
     worker = PipelineWorker(
         Pipeline(

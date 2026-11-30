@@ -14,6 +14,8 @@ from boliboli.intent import parse_budget, parse_intent
         ("dolo 650 tablets in stock in Indiranagar", "medicine", "Indiranagar"),
         ("blood test slot today in HSR Layout", "lab", "HSR Layout"),
         ("hostel room near Whitefield", "pg", "Whitefield"),
+        ("PG in HSR with food", "pg", "HSR Layout"),  # the short name
+        ("AI growth course for 200rs", "other", "Koramangala"),  # no category word
     ],
 )
 def test_category_and_area(text: str, category: str, area: str) -> None:
@@ -29,6 +31,11 @@ def test_category_and_area(text: str, category: str, area: str) -> None:
         ("max 12500", 12500),
         ("14 hazaar tak", 14000),
         ("cheap please", None),
+        ("course for 200rs, bargain to 50rs", 50),  # the target, not the asking price
+        ("earphones ₹500", 500),
+        ("rs 200 please", 200),
+        ("dolo 650 tablets", None),  # a dose, not rupees
+        ("within 5 km under 2 km", None),  # distances, not rupees
     ],
 )
 def test_budget(text: str, budget: int | None) -> None:

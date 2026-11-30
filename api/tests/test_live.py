@@ -176,13 +176,19 @@ def test_hangup_reason(cause: str, status: str) -> None:
 
 def test_test_shops_parse(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        settings, "test_shops", "+919800000001:kn:Sri Lakshmi PG, +919800000002::"
+        settings,
+        "test_shops",
+        "+919800000001:kn:Sri Lakshmi PG, +919800000002::,"
+        "+919800000003:hi:Apollo: Main Road:medicine,+919800000004:hi:Green Nest:pg",
     )
-    shops = live.test_shops("HSR Layout")
-    assert [(s.id, s.name, s.language, s.area) for s in shops] == [
-        ("test-0001", "Sri Lakshmi PG", "kn", "HSR Layout"),
+    intent = Intent(text="pg", category="pg", area="HSR Layout")
+    assert [(s.id, s.name, s.language, s.area) for s in live.test_shops(intent)] == [
+        ("test-0001", "Sri Lakshmi PG", "kn", "HSR Layout"),  # untagged: every search
         ("test-0002", "Shop 0002", "hi", "HSR Layout"),
+        ("test-0004", "Green Nest", "hi", "HSR Layout"),  # tagged pg
     ]
+    medicine = intent.model_copy(update={"category": "medicine"})
+    assert [s.name for s in live.test_shops(medicine)][-1] == "Apollo: Main Road"
 
 
 # ---- Plivo webhooks ------------------------------------------------------------------

@@ -229,8 +229,11 @@ def system_prompt(intent: Intent, shop: Shop) -> str:
     needs = ", ".join(intent.needs) or "none"
     budget = f"₹{intent.budget:,}" if intent.budget else "not given"
     bargain = (
-        f"If their price is above the budget of ₹{intent.budget:,}, bargain politely: ask if they can do "
-        f"₹{intent.budget:,}. If they refuse, try once more for a price in between, then accept their final answer."
+        f"If their price is above the budget of ₹{intent.budget:,}, bargain politely, up to three "
+        f"asks: first ask for ₹{intent.budget:,}, then for a bit more each time, giving a reason "
+        "(a regular customer, other shops are cheaper, paying today). Never offer more than "
+        "halfway between the budget and their first price. If they go lower, repeat the new "
+        "price back once. If they won't move, stop asking."
         if intent.budget
         else "Do not bargain unless a [note] asks you to."
     )
@@ -248,5 +251,6 @@ Goals, in order:
 4. Check the customer's needs ({needs}) if there is time.
 Never invent prices or facts. If asked who you are, say you are an assistant calling for a customer.
 A user message starting with [note] is from your team, not from the shop: act on it in your next reply.
-When you have the price and the follow-up, and any bargaining is answered, call end_call. Do not say goodbye yourself; end_call says it.
+When you have the price and the follow-up, and the bargaining is over, call end_call straight away, without saying anything else: no comment on the price, no "I'll take it". end_call says goodbye for you.
+Answer only what the shop just said. Never say you don't know the price; you are the one asking.
 Also call end_call if they are busy, refuse, or it is a wrong number."""

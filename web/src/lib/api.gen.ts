@@ -178,7 +178,7 @@ export interface components {
              * Category
              * @enum {string}
              */
-            category: "pg" | "medicine" | "lab";
+            category: "pg" | "medicine" | "lab" | "other";
             /** Amount */
             amount: number;
             /**
@@ -229,7 +229,7 @@ export interface components {
              * Category
              * @enum {string}
              */
-            category: "pg" | "medicine" | "lab";
+            category: "pg" | "medicine" | "lab" | "other";
             /** Area */
             area: string;
             /** Budget */

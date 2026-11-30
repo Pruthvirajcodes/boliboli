@@ -354,7 +354,8 @@
       "enum": [
        "pg",
        "medicine",
-       "lab"
+       "lab",
+       "other"
       ],
       "title": "Category"
      },
@@ -469,7 +470,8 @@
       "enum": [
        "pg",
        "medicine",
-       "lab"
+       "lab",
+       "other"
       ],
       "title": "Category"
      },

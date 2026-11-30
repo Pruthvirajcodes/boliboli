@@ -15,6 +15,7 @@ from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import get_args
 from urllib.parse import parse_qs, urlparse
 
 import aiohttp
@@ -28,8 +29,10 @@ from .models import (
     CallLine,
     CallStarted,
     CallStatus,
+    Category,
     Cost,
     Fact,
+    Intent,
     Language,
     QuoteHeard,
     SearchDone,
@@ -55,11 +58,24 @@ CALLS: dict[str, "LiveCall"] = {}
 Line = tuple[Speaker, str, bytes | str | None]
 
 
-def test_shops(area: str) -> list[Shop]:
-    """TEST_SHOPS="+91…:hi:Comfort Stay PG,+91…:kn:Sri Lakshmi PG" (consenting numbers only)."""
+CATEGORIES: tuple[Category, ...] = get_args(Category)
+
+
+def test_shops(intent: Intent) -> list[Shop]:
+    """The consenting numbers a search may call, from TEST_SHOPS.
+
+    Each entry is phone:language:name, with an optional :category on the end
+    ("+91…:hi:Comfort Stay PG:pg"). A tagged number only gets searches of its
+    category; an untagged one gets every search.
+    """
     shops = []
     for entry in filter(None, (e.strip() for e in settings.test_shops.split(","))):
         phone, language, name = (entry.split(":", 2) + ["", ""])[:3]
+        head, _, tag = name.rpartition(":")
+        if tag in CATEGORIES:
+            name = head
+            if tag != intent.category:
+                continue
         lang: Language = language if language in sarvam.LANGUAGE_NAME else "hi"  # type: ignore[assignment]
         last4 = re.sub(r"\D", "", phone)[-4:]
         shops.append(
@@ -67,7 +83,7 @@ def test_shops(area: str) -> list[Shop]:
                 id=f"test-{last4}",
                 name=name or f"Shop {last4}",
                 phone=phone,
-                area=area,
+                area=intent.area,
                 language=lang,
             )
         )
@@ -342,7 +358,7 @@ async def run_search(search: Search, store: Store) -> None:
     shops = index_first(
         search,
         store,
-        test_shops(intent.area),
+        test_shops(intent),
         recall_indexed=settings.ask_cooldown_hours == 0,
     )
     async with aiohttp.ClientSession() as session:
