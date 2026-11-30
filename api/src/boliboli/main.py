@@ -42,7 +42,11 @@ async def lifespan(_: FastAPI):
     if missing := settings.missing_keys():
         # Names only, never values. The app still starts and shows its home screen.
         log.warning("%s: missing %s", KEYS_NOT_SET, ", ".join(missing))
-    yield
+    watch = asyncio.create_task(runner.watch())
+    try:
+        yield
+    finally:
+        watch.cancel()
 
 
 app = FastAPI(title="BoliBoli API", version="0.2.0", lifespan=lifespan)

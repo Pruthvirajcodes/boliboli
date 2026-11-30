@@ -1,6 +1,7 @@
 """The runner's mechanics, with the master agent, the shops and the phone all stubbed."""
 
 import asyncio
+import time
 from datetime import timedelta
 from typing import Any
 
@@ -452,3 +453,42 @@ async def test_stop_while_the_master_is_still_reading(
     assert runner.stop(thread) and thread.task is not None
     await thread.task
     assert phone.calls == [] and thread.events[-1] == TurnDone(turn=1, waiting=False)
+
+
+@pytest.mark.anyio
+async def test_a_turn_nobody_watches_is_stopped_after_a_minute(
+    runner: Runner, phone: Phone, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use(monkeypatch, Master([call(brief=brief())]))
+    phone.hold = asyncio.Event()
+    thread = runner.start("dolo 650 in HSR")
+    await until(lambda: len(phone.calls) == 3)
+    started = thread.unwatched_since
+    assert started is not None  # nobody opened the page yet
+
+    queue = thread.subscribe()  # the customer is watching
+    runner.sweep(started + 10_000)
+    assert thread.busy and phone.hung_up == []
+
+    thread.unsubscribe(queue)  # they close the page
+    left = thread.unwatched_since
+    assert left is not None
+    runner.sweep(left + threads.ABANDONED_AFTER - 1)
+    assert phone.hung_up == []  # a reload or a flaky network gets a minute
+    runner.sweep(left + threads.ABANDONED_AFTER + 1)
+    assert thread.task is not None
+    await thread.task
+    assert sorted(phone.hung_up) == ["s0", "s1", "s2"] and not thread.busy
+    assert of(thread, MasterSaid)[-1].text == threads.STOPPED
+
+
+@pytest.mark.anyio
+async def test_a_finished_thread_is_left_alone_by_the_sweep(
+    runner: Runner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use(monkeypatch, Master([call(brief=brief())]))
+    thread = runner.start("dolo 650 in HSR")
+    assert thread.task is not None
+    await thread.task
+    runner.sweep(time.monotonic() + 10_000)
+    assert of(thread, Answer) and of(thread, MasterSaid)[-1].text != threads.STOPPED

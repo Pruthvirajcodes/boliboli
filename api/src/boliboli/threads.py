@@ -8,6 +8,7 @@ on another shop.
 
 import asyncio
 import logging
+import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
@@ -37,6 +38,8 @@ from .store import Store
 log = logging.getLogger("boliboli.threads")
 
 STOPPED = "Stopped. No more calls are being made."
+ABANDONED_AFTER = 60  # seconds a running turn may go unwatched before it is stopped
+SWEEP_EVERY = 10  # seconds
 MAX_CALLS = 12  # shops phoned for one customer message, across all its rounds
 
 Role = Literal["customer", "master"]
@@ -61,6 +64,8 @@ class Thread:
     shops_left: list[Shop] = field(default_factory=list)
     # The turn in progress, so it can be stopped
     task: asyncio.Task[None] | None = field(default=None, repr=False)
+    # When the last viewer left (monotonic seconds). None while someone is watching.
+    unwatched_since: float | None = field(default_factory=time.monotonic)
     _subscribers: set[asyncio.Queue[ThreadEvent]] = field(default_factory=set)
 
     def emit(self, event: ThreadEvent) -> None:
@@ -79,10 +84,13 @@ class Thread:
         for event in self.events:
             queue.put_nowait(event)
         self._subscribers.add(queue)
+        self.unwatched_since = None
         return queue
 
     def unsubscribe(self, queue: asyncio.Queue[ThreadEvent]) -> None:
         self._subscribers.discard(queue)
+        if not self._subscribers:
+            self.unwatched_since = time.monotonic()
 
 
 @dataclass
@@ -135,6 +143,8 @@ class Runner:
         if thread.busy:
             raise Busy(thread.id)
         thread.busy = True  # before the task starts, so a second message is refused
+        if thread.unwatched_since is not None:
+            thread.unwatched_since = time.monotonic()  # a moment to open the page
         task = thread.task = asyncio.create_task(self.run_turn(thread, text))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
@@ -147,6 +157,25 @@ class Runner:
             return False
         task.cancel()
         return True
+
+    def sweep(self, now: float | None = None) -> None:
+        """Stops turns nobody is watching any more: shops aren't phoned for a
+        customer who closed the page."""
+        now = time.monotonic() if now is None else now
+        for thread in list(self.threads.values()):
+            left = thread.unwatched_since
+            if thread.busy and left is not None and now - left > ABANDONED_AFTER:
+                log.info("thread %s: nobody is watching, stopping its turn", thread.id)
+                self.stop(thread)
+
+    async def watch(self) -> None:
+        """Runs for the life of the app."""
+        while True:
+            await asyncio.sleep(SWEEP_EVERY)
+            try:
+                self.sweep()
+            except Exception:
+                log.exception("the sweep failed")
 
     async def run_turn(self, thread: Thread, text: str) -> None:
         """Whatever happens inside a turn, the app always gets its `done` event."""
