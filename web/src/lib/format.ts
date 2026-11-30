@@ -1,11 +1,14 @@
-import type { Fact, Intent, Language } from "./types";
+import type { Fact, Intent } from "./types";
 
 export const rupees = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 
 const LOOKING_FOR = { pg: "Single room PG", medicine: "Medicine", lab: "Lab test slot" } as const;
 
-/** The request restated cleanly. Rule-based in SIM mode; the LLM writes it in live mode. */
+/** The request restated cleanly: the AI's title, or the rules' version without a key. */
 export function rewrite(intent: Intent) {
+  if (intent.title) return intent.title;
+  // Only rent requests have enough structure to restate; anything else stays as it was said.
+  if (intent.category !== "pg") return intent.text;
   const needs = intent.needs ?? [];
   return [
     `${LOOKING_FOR[intent.category]} in ${intent.area}`,
@@ -15,13 +18,6 @@ export function rewrite(intent: Intent) {
     .filter(Boolean)
     .join(", ");
 }
-
-export const LANGUAGE: Record<Language, { native: string; name: string }> = {
-  kn: { native: "ಕನ್ನಡ", name: "Kannada" },
-  hi: { native: "हिंदी", name: "Hindi" },
-  ta: { native: "தமிழ்", name: "Tamil" },
-  en: { native: "English", name: "English" },
-};
 
 export function ago(iso: string) {
   const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));

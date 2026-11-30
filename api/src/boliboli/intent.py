@@ -54,6 +54,14 @@ def parse_budget(text: str) -> int | None:
     return None
 
 
+def find_area(text: str) -> str | None:
+    """The Bengaluru area named in some text, by full or short name."""
+    lower = text.lower()
+    return next((a for a in AREAS if a.lower() in lower), None) or next(
+        (a for k, a in AREA_ALIASES.items() if re.search(rf"\b{k}\b", lower)), None
+    )
+
+
 def parse_intent(text: str) -> Intent:
     lower = text.lower()
     category: Category = next(
@@ -64,13 +72,7 @@ def parse_intent(text: str) -> Intent:
         ),
         "other",  # anything else we can still phone a seller about
     )
-    area = next(
-        (a for a in AREAS if a.lower() in lower),
-        next(
-            (a for k, a in AREA_ALIASES.items() if re.search(rf"\b{k}\b", lower)),
-            "Koramangala",
-        ),
-    )
+    area = find_area(text) or "Koramangala"
     needs = [label for key, label in NEEDS.items() if re.search(rf"\b{key}\b", lower)]
     return Intent(
         text=text, category=category, area=area, budget=parse_budget(text), needs=needs

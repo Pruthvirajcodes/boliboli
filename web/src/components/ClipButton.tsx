@@ -66,7 +66,7 @@ export function ClipButton({ src, label, light }: { src: string; label: string; 
         toggle();
       }}
       aria-label={playing ? `Stop ${label}` : `Play ${label}`}
-      className={`inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-4 text-sm font-semibold active:scale-95 transition ${light ? "bg-white text-brand-deep" : "bg-brand text-white"}`}
+      className={`inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-5 text-sm font-semibold active:scale-95 transition ${light ? "bg-white text-brand-deep" : "bg-brand text-white"}`}
     >
       {playing ? <Pause size={16} strokeWidth={2.5} /> : <Play size={16} strokeWidth={2.5} />}
       {playing ? "Playing" : "Hear it"}

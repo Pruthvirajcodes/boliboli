@@ -26,6 +26,7 @@
   "/api/intent": {
    "post": {
     "summary": "Intent",
+    "description": "The request read into a title and a call brief by Sarvam's model; rules without a key.",
     "operationId": "intent_api_intent_post",
     "requestBody": {
      "content": {
@@ -54,6 +55,25 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/transcribe": {
+   "post": {
+    "summary": "Transcribe",
+    "description": "The customer's spoken request, sent as a WAV body, in any Indian language.",
+    "operationId": "transcribe_api_transcribe_post",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Heard"
         }
        }
       }
@@ -281,6 +301,17 @@
      "said_en": {
       "type": "string",
       "title": "Said En"
+     },
+     "n": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "N"
      }
     },
     "type": "object",
@@ -431,6 +462,11 @@
       },
       "type": "array",
       "title": "Missing Keys"
+     },
+     "transcribe": {
+      "type": "boolean",
+      "title": "Transcribe",
+      "default": false
      }
     },
     "type": "object",
@@ -440,6 +476,43 @@
      "missing_keys"
     ],
     "title": "Health"
+   },
+   "Heard": {
+    "properties": {
+     "text": {
+      "type": "string",
+      "title": "Text"
+     },
+     "language": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "kn",
+         "hi",
+         "ta",
+         "te",
+         "ml",
+         "mr",
+         "bn",
+         "gu",
+         "pa",
+         "od",
+         "en"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Language"
+     }
+    },
+    "type": "object",
+    "required": [
+     "text"
+    ],
+    "title": "Heard"
    },
    "IndexHit": {
     "properties": {
@@ -496,6 +569,24 @@
       },
       "type": "array",
       "title": "Needs",
+      "default": []
+     },
+     "title": {
+      "type": "string",
+      "title": "Title",
+      "default": ""
+     },
+     "price_label": {
+      "type": "string",
+      "title": "Price Label",
+      "default": ""
+     },
+     "steps": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Steps",
       "default": []
      }
     },
@@ -626,6 +717,13 @@
        "kn",
        "hi",
        "ta",
+       "te",
+       "ml",
+       "mr",
+       "bn",
+       "gu",
+       "pa",
+       "od",
        "en"
       ],
       "title": "Language"

@@ -15,6 +15,16 @@ export const api = {
   intent: (text: string) => json<Intent>("/api/intent", { text }),
   search: (intent: Intent) => json<{ search_id: string }>("/api/searches", { intent }),
   resetSim: () => json<Health>("/api/sim/reset", {}),
+  /** A recorded request, as WAV, to text in whatever language was spoken. */
+  transcribe: async (wav: Blob) => {
+    const res = await fetch("/api/transcribe", {
+      method: "POST",
+      headers: { "content-type": "audio/wav" },
+      body: wav,
+    });
+    if (!res.ok) throw new Error(`/api/transcribe failed with ${res.status}`);
+    return res.json() as Promise<{ text: string; language: string | null }>;
+  },
 };
 
 /** Streams a search's live events. Returns a function that closes the socket. */

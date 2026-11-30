@@ -5,14 +5,22 @@ from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+import aiohttp
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, TypeAdapter
 
-from . import live, sim
+from . import live, sarvam, sim
 from .coordinator import Coordinator, Search
 from .intent import parse_intent
-from .models import Event, Intent, SearchCreated, SearchDone, SearchRequest
+from .models import (
+    Event,
+    Intent,
+    Language,
+    SearchCreated,
+    SearchDone,
+    SearchRequest,
+)
 from .settings import settings
 from .store import Store
 
@@ -51,22 +59,56 @@ class Health(BaseModel):
     ok: bool
     mode: str
     missing_keys: list[str]
+    # Whether /api/transcribe works: it needs Sarvam's key, in either mode
+    transcribe: bool = False
 
 
 class IntentRequest(BaseModel):
     text: str
 
 
+class Heard(BaseModel):
+    text: str
+    language: Language | None = None
+
+
+MAX_REQUEST_AUDIO = 2_000_000  # bytes: about a minute of 16 kHz WAV
+
+
 @app.get("/api/health")
 def health() -> Health:
     return Health(
-        ok=True, mode=settings.mode, missing_keys=settings.missing_live_keys()
+        ok=True,
+        mode=settings.mode,
+        missing_keys=settings.missing_live_keys(),
+        transcribe=bool(settings.sarvam_api_key),
     )
 
 
 @app.post("/api/intent")
-def intent(body: IntentRequest) -> Intent:
-    return parse_intent(body.text)
+async def intent(body: IntentRequest) -> Intent:
+    """The request read into a title and a call brief by Sarvam's model; rules without a key."""
+    if not settings.sarvam_api_key:
+        return parse_intent(body.text)
+    async with aiohttp.ClientSession() as session:
+        return await sarvam.plan(session, body.text)
+
+
+@app.post("/api/transcribe")
+async def transcribe(request: Request) -> Heard:
+    """The customer's spoken request, sent as a WAV body, in any Indian language."""
+    if not settings.sarvam_api_key:
+        raise HTTPException(503, "Transcription needs SARVAM_API_KEY")
+    audio = await request.body()
+    if not audio or len(audio) > MAX_REQUEST_AUDIO:
+        raise HTTPException(413, "Send up to a minute of WAV audio")
+    try:
+        async with aiohttp.ClientSession() as session:
+            text, language = await sarvam.transcribe(session, audio)
+    except (aiohttp.ClientError, TimeoutError, sarvam.SarvamBusy) as e:
+        log.warning("transcription failed: %s", e)
+        raise HTTPException(502, "Couldn't hear that. Try again.") from e
+    return Heard(text=text, language=language)
 
 
 @app.post("/api/searches")

@@ -1,6 +1,6 @@
 import { useLiveQuery } from "@tanstack/react-db";
-import { Mic } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { Mic, Phone } from "lucide-react";
+import { motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import { CallRow, IndexRow } from "../components/Cards";
@@ -9,7 +9,6 @@ import { RequestTitle } from "../components/RequestTitle";
 import { Rupees } from "../components/Rupees";
 import { TopBar } from "../components/TopBar";
 import { streamSearch } from "../lib/api";
-import { rupees } from "../lib/format";
 import { getPast, savePast } from "../lib/history";
 import { pulseFrom, setActive } from "../lib/pulse";
 import { recallSearch } from "../lib/recent";
@@ -77,159 +76,80 @@ export function Search({ id }: { id: string }) {
   ];
   const inBudget = facts.filter((f) => !intent?.budget || f.amount <= intent.budget);
   const best = [...(inBudget.length ? inBudget : facts)].sort((a, b) => a.amount - b.amount)[0];
-  const saved = callCards.reduce(
-    (sum, c) => sum + (c.previous && c.fact ? c.previous - c.fact.amount : 0),
-    0,
-  );
-  const reached = callCards.filter((c) => c.status === "live" || c.status === "done").length;
+  const nameOf = (callId: string) => callCards.find((c) => c.id === callId)?.shop.name;
 
   return (
-    <div className="mx-auto flex min-h-dvh max-w-md flex-col px-5 pt-[env(safe-area-inset-top)] pb-32">
+    <div className="mx-auto flex min-h-dvh max-w-md flex-col px-5 pt-[env(safe-area-inset-top)] pb-10">
       <TopBar back />
 
       <div className="mt-2">
-        {intent ? (
-          <RequestTitle intent={intent} />
-        ) : (
-          <h1 className="text-[1.6rem] font-extrabold">Shop prices</h1>
-        )}
+        {intent ? <RequestTitle intent={intent} /> : <h1 className="text-xl font-bold">Prices</h1>}
       </div>
 
       {lost ? (
-        <section className="mt-6 rounded-[2rem] bg-white p-6 shadow-sm ring-1 ring-line">
-          <h2 className="text-lg font-bold">This search has ended</h2>
-          <p className="mt-1 text-sm text-ink-soft">
-            Searches live until the server restarts. Ask again to get fresh prices.
-          </p>
-        </section>
+        <p className="mt-6 text-ink-soft">This search has ended. Ask again for fresh prices.</p>
       ) : (
         <>
-          <AnimatePresence mode="wait" initial={false}>
-            {done ? (
-              <motion.div
-                key="result"
-                initial={{ opacity: 0, y: 24, scale: 0.97 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{ type: "spring", stiffness: 260, damping: 26 }}
-              >
-                <BestPanel best={best} done calling={callCards.length} />
-                <dl className="glass mt-3 grid grid-cols-3 rounded-3xl py-4 text-center">
-                  <Stat
-                    label="Calls answered"
-                    value={callCards.length ? `${reached}/${callCards.length}` : "None needed"}
-                  />
-                  <Stat label="From index" value={String(hits.length)} divided />
-                  <Stat
-                    label="Bargained off"
-                    value={saved ? rupees(saved) : "—"}
-                    divided
-                    win={!!saved}
-                  />
-                </dl>
-              </motion.div>
+          <section aria-live="polite" className="mt-6">
+            {best ? (
+              <>
+                <p className="text-sm text-ink-soft">{done ? "Best price" : "Best so far"}</p>
+                <p className="mt-1 text-[3.25rem] leading-none font-extrabold tracking-[-0.04em]">
+                  <Rupees amount={best.amount} />
+                </p>
+                <p className="mt-2 font-medium">{best.shop.name}</p>
+                <div className="mt-4 flex items-center gap-2">
+                  <ClipButton src={best.clip_url} label={`${best.shop.name} quote`} />
+                  {done && (
+                    <a
+                      href={`tel:${best.shop.phone.replace(/\s/g, "")}`}
+                      className="inline-flex h-11 items-center gap-2 rounded-full bg-ink px-5 text-sm font-semibold text-white transition active:scale-95"
+                    >
+                      <Phone size={16} /> Call shop
+                    </a>
+                  )}
+                </div>
+              </>
             ) : (
-              <motion.div
-                key="progress"
-                exit={{ opacity: 0 }}
-                aria-live="polite"
-                className="glass mt-6 flex min-h-14 items-center justify-between gap-3 rounded-full px-5"
-              >
-                <span className="text-sm font-semibold">
-                  {callCards.length
+              <p className="text-lg font-semibold">
+                {done
+                  ? "No shop gave a price"
+                  : callCards.length
                     ? `Calling ${callCards.length} shop${callCards.length === 1 ? "" : "s"}`
                     : "Checking past answers"}
-                  <Dots />
-                </span>
-                {best && (
-                  <span className="text-sm">
-                    Best so far <Rupees amount={best.amount} className="text-lg font-extrabold" />
-                  </span>
-                )}
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          <section className="mt-7 space-y-3" aria-label="Answers">
-            <h2 className="px-1 text-sm font-bold text-ink-soft">
-              {done ? "All answers" : "Live calls"}
-            </h2>
-            {hits.map((h) => (
-              <IndexRow key={h.id} card={h} />
-            ))}
-            {callCards.map((c) => (
-              <CallRow key={c.id} call={c} best={best?.shop.id === c.shop.id} />
-            ))}
-            {!hits.length && !callCards.length && (
-              <p className="glass rounded-3xl p-5 text-sm">Checking the public index…</p>
+                {!done && <Dots />}
+              </p>
             )}
           </section>
+
+          <ul className="mt-7 space-y-2">
+            {hits.map((h) => (
+              <IndexRow key={h.id} card={h} best={best?.shop.id === h.fact.shop.id} />
+            ))}
+            {callCards.map((c) => (
+              <CallRow
+                key={c.id}
+                call={c}
+                best={best?.shop.id === c.shop.id}
+                anchorFrom={c.anchor ? nameOf(c.anchor.from) : undefined}
+              />
+            ))}
+          </ul>
         </>
       )}
 
       {(done || lost) && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-0 flex justify-center lg:right-80 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        <div className="mt-8 flex justify-center">
           <Link
             href="/"
-            className="pointer-events-auto inline-flex h-14 items-center gap-2.5 rounded-full bg-ink pr-6 pl-2 font-bold text-white shadow-[0_14px_30px_-10px_rgb(8_20_80/0.8)] active:scale-95 transition"
+            aria-label="Ask something else"
+            className="mic-disc grid size-16 place-items-center rounded-full text-white transition active:scale-95"
           >
-            <span className="grid size-10 place-items-center rounded-full bg-white text-brand">
-              <Mic size={20} strokeWidth={2.5} />
-            </span>
-            Ask something else
+            <Mic size={26} strokeWidth={2.25} />
           </Link>
         </div>
       )}
     </div>
-  );
-}
-
-function BestPanel({ best, done, calling }: { best?: Fact; done: boolean; calling: number }) {
-  return (
-    <section
-      aria-live="polite"
-      className="relative mt-6 overflow-hidden rounded-[2rem] bg-white px-6 pt-6 pb-5 shadow-[0_24px_50px_-28px_rgb(47_102_246/0.55)] ring-1 ring-line"
-    >
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -top-16 -right-10 size-48 rounded-full bg-brand/15 blur-2xl"
-      />
-      <p className="relative text-sm font-bold text-brand">
-        {best ? (done ? "Best price" : "Best price so far") : "Calling shops"}
-      </p>
-      <AnimatePresence mode="wait" initial={false}>
-        {best ? (
-          <motion.div
-            key="best"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="relative"
-          >
-            <p className="mt-1 text-[3.75rem] leading-none font-extrabold tracking-[-0.045em]">
-              <Rupees amount={best.amount} />
-              <span className="ml-1 text-lg font-semibold tracking-normal text-ink-soft">/mo</span>
-            </p>
-            <p className="mt-2 font-semibold">
-              {best.shop.name}, {best.shop.area}
-            </p>
-          </motion.div>
-        ) : (
-          <motion.p
-            key="waiting"
-            exit={{ opacity: 0 }}
-            className="relative mt-1 text-[2.25rem] leading-tight font-extrabold tracking-[-0.03em]"
-          >
-            {calling ? `Asking ${calling} shops` : "Checking prices"}
-            <Dots />
-          </motion.p>
-        )}
-      </AnimatePresence>
-      {best && (
-        <div className="relative mt-5 flex items-center justify-between gap-3">
-          <p className="text-sm text-ink-soft">“{best.said_en}”</p>
-          <ClipButton src={best.clip_url} label={`${best.shop.name} quote`} />
-        </div>
-      )}
-    </section>
   );
 }
 
@@ -245,26 +165,5 @@ function Dots() {
         />
       ))}
     </span>
-  );
-}
-
-function Stat({
-  label,
-  value,
-  divided,
-  win,
-}: {
-  label: string;
-  value: string;
-  divided?: boolean;
-  win?: boolean;
-}) {
-  return (
-    <div className={divided ? "border-l border-dashed border-line" : ""}>
-      <dt className="text-xs font-medium text-ink-soft">{label}</dt>
-      <dd className={`mt-1 text-lg font-extrabold tracking-tight ${win ? "text-win" : ""}`}>
-        {value}
-      </dd>
-    </div>
   );
 }

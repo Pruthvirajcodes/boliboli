@@ -26,11 +26,20 @@ export function Home() {
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [example, setExample] = useState(0);
+  const [server, setServer] = useState(false); // the API can transcribe (Sarvam)
   const timers = useRef<number[]>([]);
+
+  useEffect(() => {
+    api.health().then(
+      (h) => setServer(h.transcribe ?? false),
+      () => setServer(false),
+    );
+  }, []);
 
   const understand = useCallback(async (text: string) => {
     setError(null);
     setTyping(false);
+    setReplay(text); // keep the words on screen while they're read
     pulseFrom(null, 1.2);
     try {
       setIntent(await api.intent(text));
@@ -41,12 +50,8 @@ export function Home() {
     }
   }, []);
 
-  const speech = useSpeech(understand);
-  const listening = speech.listening || replay !== null;
-  const live = speech.listening ? speech.partial : (replay ?? "");
-
-  /** Plays an example as if it were being spoken, word by word. */
-  const sayExample = useCallback(
+  /** Plays words back as if they were being spoken, then reads them as the request. */
+  const playBack = useCallback(
     (text: string) => {
       const words = text.split(" ");
       setReplay("");
@@ -61,6 +66,16 @@ export function Home() {
     },
     [understand],
   );
+
+  // Sarvam's text arrives all at once, so it's played back; the browser's arrives live.
+  const speech = useSpeech(server ? playBack : understand, { server, onError: setError });
+  const listening = speech.state !== "idle" || replay !== null;
+  const live =
+    speech.state === "listening"
+      ? speech.partial
+      : speech.state === "hearing"
+        ? ""
+        : (replay ?? "");
 
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
 
@@ -94,9 +109,14 @@ export function Home() {
 
   const onMic = speech.listening
     ? speech.stop
-    : speech.supported
-      ? speech.start
-      : () => sayExample(EXAMPLES[example]);
+    : speech.state === "hearing"
+      ? () => {}
+      : speech.supported
+        ? () => {
+            setError(null);
+            speech.start();
+          }
+        : () => playBack(EXAMPLES[example]);
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-md flex-col px-5 pt-[env(safe-area-inset-top)] pb-[max(2.5rem,env(safe-area-inset-bottom))]">
@@ -116,6 +136,22 @@ export function Home() {
               className="mt-2 flex flex-1 flex-col"
             >
               <RequestTitle intent={intent} />
+              {intent.title && intent.title !== intent.text && (
+                <p className="mt-1.5 text-sm text-ink-soft">“{intent.text}”</p>
+              )}
+              {intent.steps.length > 0 && (
+                <div className="mt-5">
+                  <p className="text-sm font-semibold">On each call we'll</p>
+                  <ul className="mt-1.5 space-y-1 text-sm text-ink-soft">
+                    {intent.steps.map((step) => (
+                      <li key={step} className="flex gap-2">
+                        <span aria-hidden>·</span>
+                        {step}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <div className="flex flex-1 flex-col items-center justify-center gap-5">
                 <Countdown ms={CANCEL_WINDOW_MS} />
                 <p className="text-lg font-bold">Finding shops in {intent.area}</p>
@@ -150,7 +186,9 @@ export function Home() {
                   </motion.span>
                 ))
               ) : (
-                <span className="text-ink-soft">Listening…</span>
+                <span className="text-ink-soft">
+                  {speech.state === "hearing" ? "Writing it down…" : "Listening…"}
+                </span>
               )}
             </motion.p>
           ) : (
@@ -162,28 +200,7 @@ export function Home() {
               className="w-full"
             >
               <AskAnything />
-              <p className="mx-auto mt-5 max-w-[19rem] text-base leading-relaxed text-ink-soft text-balance">
-                Rent, spare parts, medicine. We call the shops in their language and bring back the
-                price.
-              </p>
-              <button
-                type="button"
-                onClick={() => sayExample(EXAMPLES[example])}
-                className="glass mx-auto mt-9 block max-w-[20rem] rounded-2xl px-4 py-3 text-left text-sm active:scale-[0.98] transition"
-              >
-                <span className="block text-xs font-semibold text-ink-soft">Try saying</span>
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.span
-                    key={example}
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    className="mt-0.5 block font-medium"
-                  >
-                    “{EXAMPLES[example]}”
-                  </motion.span>
-                </AnimatePresence>
-              </button>
+              <p className="mt-5 text-base text-ink-soft">We call the shops for you.</p>
             </motion.div>
           )}
         </AnimatePresence>
@@ -230,7 +247,7 @@ export function Home() {
                 autoFocus
                 value={typed}
                 onChange={(e) => setTyped(e.target.value)}
-                placeholder="Type what you need"
+                placeholder="Single room PG in Koramangala under 14k"
                 aria-label="Type your request"
                 enterKeyHint="go"
                 className="min-w-0 flex-1 bg-transparent text-base outline-none"

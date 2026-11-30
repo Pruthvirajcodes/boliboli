@@ -30,8 +30,31 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Intent */
+        /**
+         * Intent
+         * @description The request read into a title and a call brief by Sarvam's model; rules without a key.
+         */
         post: operations["intent_api_intent_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/transcribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Transcribe
+         * @description The customer's spoken request, sent as a WAV body, in any Indian language.
+         */
+        post: operations["transcribe_api_transcribe_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -147,6 +170,8 @@ export interface components {
             said: string;
             /** Said En */
             said_en: string;
+            /** N */
+            n?: number | null;
         };
         /** CallStarted */
         CallStarted: {
@@ -211,6 +236,18 @@ export interface components {
             mode: string;
             /** Missing Keys */
             missing_keys: string[];
+            /**
+             * Transcribe
+             * @default false
+             */
+            transcribe: boolean;
+        };
+        /** Heard */
+        Heard: {
+            /** Text */
+            text: string;
+            /** Language */
+            language?: ("kn" | "hi" | "ta" | "te" | "ml" | "mr" | "bn" | "gu" | "pa" | "od" | "en") | null;
         };
         /** IndexHit */
         IndexHit: {
@@ -239,6 +276,21 @@ export interface components {
              * @default []
              */
             needs: string[];
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /**
+             * Price Label
+             * @default
+             */
+            price_label: string;
+            /**
+             * Steps
+             * @default []
+             */
+            steps: string[];
         };
         /** IntentRequest */
         IntentRequest: {
@@ -291,7 +343,7 @@ export interface components {
              * Language
              * @enum {string}
              */
-            language: "kn" | "hi" | "ta" | "en";
+            language: "kn" | "hi" | "ta" | "te" | "ml" | "mr" | "bn" | "gu" | "pa" | "od" | "en";
         };
         /** ValidationError */
         ValidationError: {
@@ -364,6 +416,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    transcribe_api_transcribe_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Heard"];
                 };
             };
         };

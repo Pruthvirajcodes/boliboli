@@ -160,6 +160,27 @@ async def test_sarvam_down_shows_the_line_untranslated(
     ]
 
 
+@pytest.mark.anyio
+async def test_a_line_shows_at_once_then_again_in_english(
+    clips: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def heard(*_: object, **__: object) -> Heard:
+        return Heard(en="Fourteen thousand")
+
+    monkeypatch.setattr(sarvam, "hear", heard)
+    search = Search(INTENT)
+    a = call(search, 1, [])
+    a.lines.put_nowait(("vendor", "चौदह हज़ार", b""))
+    a.lines.put_nowait(("agent", "धन्यवाद", "Thank you"))
+    a.lines.put_nowait(None)
+    await asyncio.wait_for(a.listen(), 2)
+    assert [(e.n, e.said_en) for e in of(search, CallLine)] == [
+        (0, "चौदह हज़ार"),  # as soon as it's heard
+        (0, "Fourteen thousand"),  # the same line, now with its English
+        (1, "Thank you"),
+    ]
+
+
 @pytest.mark.parametrize(
     ("cause", "status"),
     [
@@ -189,6 +210,16 @@ def test_test_shops_parse(monkeypatch: pytest.MonkeyPatch) -> None:
     ]
     medicine = intent.model_copy(update={"category": "medicine"})
     assert [s.name for s in live.test_shops(medicine)][-1] == "Apollo: Main Road"
+
+
+def test_a_search_rings_at_most_five_numbers(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        settings,
+        "test_shops",
+        ",".join(f"+9198000000{i:02}:hi:Shop {i}" for i in range(8)),
+    )
+    intent = Intent(text="pg", category="pg", area="HSR Layout")
+    assert len(live.test_shops(intent)) == live.MAX_CALLS == 5
 
 
 # ---- Plivo webhooks ------------------------------------------------------------------
@@ -225,7 +256,7 @@ def test_parse_heard_keeps_the_price_when_the_translation_is_missing() -> None:
 
 
 @pytest.mark.anyio
-async def test_an_unexpected_failure_skips_one_line_not_the_call(
+async def test_an_unexpected_failure_keeps_the_line_and_the_call(
     clips: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def broken(*_: object, **__: object) -> Heard:
@@ -238,4 +269,5 @@ async def test_an_unexpected_failure_skips_one_line_not_the_call(
     a.lines.put_nowait(("agent", "धन्यवाद", "Thank you"))
     a.lines.put_nowait(None)
     await asyncio.wait_for(a.listen(), 2)
-    assert [e.said_en for e in of(search, CallLine)] == ["Thank you"]
+    # The shop's line still shows, untranslated, and the call carries on
+    assert [e.said_en for e in of(search, CallLine)] == ["चौदह हज़ार", "Thank you"]

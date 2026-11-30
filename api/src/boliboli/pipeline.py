@@ -1,6 +1,10 @@
 """The audio side of one live call, built with Pipecat.
 
-    Plivo audio -> VendorTap -> Sarvam STT -> user turns -> Sarvam LLM -> Sarvam TTS -> Plivo
+    Plivo audio -> VendorTap -> Sarvam STT -> user turns -> Sarvam LLM -> VoiceFollower
+        -> Sarvam TTS -> Plivo
+
+The STT detects whatever language the shop speaks, the agent is told to answer in it,
+and VoiceFollower switches the voice to match the script of each reply.
 
 Sarvam's own voice-activity signals decide when the shop has finished a turn. The shop
 can't interrupt the agent (a "haan?" mid-sentence doesn't cut off the recording
@@ -22,8 +26,10 @@ from pipecat.frames.frames import (
     InputAudioRawFrame,
     InterimTranscriptionFrame,
     LLMMessagesAppendFrame,
+    LLMTextFrame,
     ProposedUserStartedSpeakingFrame,
     TTSSpeakFrame,
+    TTSUpdateSettingsFrame,
 )
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
@@ -72,12 +78,38 @@ PIPECAT_LANGUAGE: dict[Language, PipecatLanguage] = {
     "hi": PipecatLanguage.HI,
     "kn": PipecatLanguage.KN,
     "ta": PipecatLanguage.TA,
+    "te": PipecatLanguage.TE,
+    "ml": PipecatLanguage.ML,
+    "mr": PipecatLanguage.MR,
+    "bn": PipecatLanguage.BN,
+    "gu": PipecatLanguage.GU,
+    "pa": PipecatLanguage.PA,
+    "od": PipecatLanguage.OR,
     "en": PipecatLanguage.EN_IN,
 }
+# Unicode blocks of the Indian scripts, and the language each one is spoken in here
+SCRIPTS: list[tuple[int, int, Language]] = [
+    (0x0900, 0x097F, "hi"),  # Devanagari, also Marathi
+    (0x0980, 0x09FF, "bn"),
+    (0x0A00, 0x0A7F, "pa"),
+    (0x0A80, 0x0AFF, "gu"),
+    (0x0B00, 0x0B7F, "od"),
+    (0x0B80, 0x0BFF, "ta"),
+    (0x0C00, 0x0C7F, "te"),
+    (0x0C80, 0x0CFF, "kn"),
+    (0x0D00, 0x0D7F, "ml"),
+]
 GOODBYE: dict[Language, tuple[str, str]] = {
     "hi": ("ठीक है, धन्यवाद। हम आपको बताते हैं।", "Okay, thank you. We'll let you know."),
     "kn": ("ಸರಿ, ಧನ್ಯವಾದಗಳು. ಮತ್ತೆ ಕರೆ ಮಾಡ್ತೀನಿ.", "Okay, thank you. I'll call back."),
     "ta": ("சரி, நன்றி. திரும்ப கூப்பிடுறேன்.", "Okay, thanks. I'll call back."),
+    "te": ("సరే, ధన్యవాదాలు. మళ్ళీ కాల్ చేస్తాను.", "Okay, thank you. I'll call back."),
+    "ml": ("ശരി, നന്ദി. ഞാൻ തിരിച്ചു വിളിക്കാം.", "Okay, thank you. I'll call back."),
+    "mr": ("ठीक आहे, धन्यवाद. मी परत कळवतो.", "Okay, thank you. I'll let you know."),
+    "bn": ("ঠিক আছে, ধন্যবাদ। আমি পরে জানাব।", "Okay, thank you. I'll let you know."),
+    "gu": ("સારું, આભાર. હું પછી જણાવીશ.", "Okay, thank you. I'll let you know."),
+    "pa": ("ਠੀਕ ਹੈ, ਧੰਨਵਾਦ। ਮੈਂ ਬਾਅਦ ਵਿੱਚ ਦੱਸਾਂਗਾ।", "Okay, thank you. I'll let you know."),
+    "od": ("ଠିକ ଅଛି, ଧନ୍ୟବାଦ। ମୁଁ ପରେ ଜଣାଇବି।", "Okay, thank you. I'll let you know."),
     "en": (
         "Okay, thank you. We'll get back to you.",
         "Okay, thank you. We'll get back to you.",
@@ -140,6 +172,53 @@ def turn_strategies() -> UserTurnStrategies:
     )
 
 
+def script_language(text: str, current: Language) -> Language | None:
+    """The language a line is written in, judged by its script; None if it has no letters.
+
+    Devanagari keeps the current language when that's Marathi. Latin text is English
+    only with no Indian letters at all, so "₹200" or a brand name doesn't switch.
+    """
+    counts: dict[Language, int] = {}
+    latin = 0
+    for ch in text:
+        code = ord(ch)
+        if ch.isascii():
+            latin += ch.isalpha()
+            continue
+        for start, end, lang in SCRIPTS:
+            if start <= code <= end:
+                counts[lang] = counts.get(lang, 0) + 1
+                break
+    if counts:
+        lang = max(counts, key=lambda k: counts[k])
+        return "mr" if lang == "hi" and current == "mr" else lang
+    return "en" if latin >= 3 else None
+
+
+class VoiceFollower(FrameProcessor):
+    """Switches the voice to the language of whatever the agent is about to say."""
+
+    def __init__(self, call: "LiveCall") -> None:
+        super().__init__()
+        self.call = call
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
+        await super().process_frame(frame, direction)
+        if direction is FrameDirection.DOWNSTREAM and isinstance(
+            frame, LLMTextFrame | TTSSpeakFrame
+        ):
+            lang = script_language(frame.text, self.call.language)
+            if lang and lang != self.call.language:
+                log.info("call %s: speaking %s now", self.call.call_id, lang)
+                self.call.language = lang
+                await self.push_frame(
+                    TTSUpdateSettingsFrame(
+                        delta=SarvamTTSService.Settings(language=PIPECAT_LANGUAGE[lang])
+                    )
+                )
+        await self.push_frame(frame, direction)
+
+
 class VendorTap(FrameProcessor):
     """Keeps the last few seconds of the shop's audio, for the proof clip."""
 
@@ -175,7 +254,10 @@ async def run_call(ws: WebSocket, call: "LiveCall") -> None:
     stt = SarvamSTTService(
         api_key=settings.sarvam_api_key,
         settings=SarvamSTTService.Settings(
-            model="saaras:v3", language=lang, vad_signals=True
+            # No language: Sarvam detects it, so a shop can answer in any of them
+            model="saaras:v3",
+            language=None,
+            vad_signals=True,
         ),
     )
     llm = SarvamLLMService(
@@ -204,6 +286,7 @@ async def run_call(ws: WebSocket, call: "LiveCall") -> None:
                 stt,
                 turns.user(),
                 llm,
+                VoiceFollower(call),
                 tts,
                 transport.output(),
                 turns.assistant(),
@@ -211,8 +294,7 @@ async def run_call(ws: WebSocket, call: "LiveCall") -> None:
         ),
         params=PipelineParams(audio_in_sample_rate=RATE, audio_out_sample_rate=RATE),
     )
-    bye, bye_en = GOODBYE[call.shop.language]
-    ours = {call.opener[0], bye}  # lines we speak directly; reported once, not twice
+    ours = {call.opener[0], *(bye for bye, _ in GOODBYE.values())}  # spoken directly
 
     async def nudge(note: str) -> None:
         await worker.queue_frame(
@@ -228,6 +310,7 @@ async def run_call(ws: WebSocket, call: "LiveCall") -> None:
         if call.pending_anchor or call.ending:
             return
         call.ending = True
+        bye, bye_en = GOODBYE[call.language]  # in whatever language the call is in now
         await call.lines.put(("agent", bye, bye_en))
         await worker.queue_frames(
             [TTSSpeakFrame(bye, append_to_context=False), EndFrame()]

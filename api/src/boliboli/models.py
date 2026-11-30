@@ -9,7 +9,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-Language = Literal["kn", "hi", "ta", "en"]
+# The languages Sarvam hears and speaks
+Language = Literal["kn", "hi", "ta", "te", "ml", "mr", "bn", "gu", "pa", "od", "en"]
 Category = Literal["pg", "medicine", "lab", "other"]
 Speaker = Literal["agent", "vendor"]
 CallStatus = Literal["dialing", "live", "done", "busy", "switched_off", "callback"]
@@ -21,6 +22,12 @@ class Intent(BaseModel):
     area: str
     budget: int | None = None
     needs: list[str] = []
+    # Written by the AI for this request; empty when it couldn't be reached
+    title: str = ""
+    # What the main price is, e.g. "price per strip"
+    price_label: str = ""
+    # The calling agent's brief: the main question, follow-ups, bargaining
+    steps: list[str] = []
 
 
 class Shop(BaseModel):
@@ -78,6 +85,9 @@ class CallLine(BaseModel):
     speaker: Speaker
     said: str
     said_en: str
+    # The line's place in its call. A line sent again with the same n replaces the
+    # first one: it's shown as soon as it's heard and again once its English is ready.
+    n: int | None = None
 
 
 class QuoteHeard(BaseModel):

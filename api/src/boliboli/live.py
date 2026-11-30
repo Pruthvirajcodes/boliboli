@@ -51,6 +51,7 @@ CLIP_SECONDS = 6
 RING_SECONDS = 30
 NO_ANSWER_AFTER = 45  # seconds, in case Plivo's hangup webhook never reaches us
 SEARCH_LIMIT = 240  # seconds for the whole search
+MAX_CALLS = 5  # numbers rung per search
 
 CALLS: dict[str, "LiveCall"] = {}
 
@@ -87,7 +88,7 @@ def test_shops(intent: Intent) -> list[Shop]:
                 language=lang,
             )
         )
-    return shops
+    return shops[:MAX_CALLS]
 
 
 def hangup_reason(cause: str) -> tuple[CallStatus, str]:
@@ -119,6 +120,11 @@ class LiveCall:
     finished: bool = False
     pending_anchor: bool = False
     last_agent: str = ""
+    last_vendor: str = ""
+    # The language the agent is speaking now; follows the shop if it switches
+    language: Language = "hi"
+    # Lines sent to the app so far, so a line can be sent again with its English
+    sent: int = 0
     # What we heard
     amount: int | None = None
     previous: int | None = None
@@ -212,10 +218,21 @@ class LiveCall:
 
     # ---- what was said
 
-    def say(self, speaker: Speaker, said: str, said_en: str) -> None:
+    def __post_init__(self) -> None:
+        self.language = self.shop.language
+
+    def say(
+        self, speaker: Speaker, said: str, said_en: str, n: int | None = None
+    ) -> int:
+        """Sends a line to the app. Sending it again with the same `n` replaces it."""
+        if n is None:
+            n, self.sent = self.sent, self.sent + 1
         self.search.emit(
-            CallLine(call_id=self.call_id, speaker=speaker, said=said, said_en=said_en)
+            CallLine(
+                call_id=self.call_id, speaker=speaker, said=said, said_en=said_en, n=n
+            )
         )
+        return n
 
     def vendor_audio(self) -> bytes:
         return b"".join(self.audio)[-CLIP_SECONDS * RATE * 2 :]
@@ -239,14 +256,19 @@ class LiveCall:
                 )
 
     async def agent_line(self, said: str, said_en: str | None) -> None:
-        if said_en is None and self.shop.language != "en":
-            try:
-                said_en = await sarvam.translate(self.session, said)
-            except (aiohttp.ClientError, TimeoutError, sarvam.SarvamBusy):
-                log.warning("call %s: couldn't translate an agent line", self.call_id)
-        self.say("agent", said, said_en or said)
+        if said_en is not None or self.language == "en":
+            self.say("agent", said, said_en or said)
+            return
+        n = self.say("agent", said, said)  # on screen now, in English a moment later
+        try:
+            said_en = await sarvam.translate(self.session, said)
+        except (aiohttp.ClientError, TimeoutError, sarvam.SarvamBusy):
+            log.warning("call %s: couldn't translate an agent line", self.call_id)
+            return
+        self.say("agent", said, said_en, n)
 
     async def vendor_line(self, said: str, pcm: bytes) -> None:
+        n = self.say("vendor", said, said)  # on screen now, in English a moment later
         try:
             heard = await sarvam.hear(
                 self.session,
@@ -254,6 +276,7 @@ class LiveCall:
                 said,
                 caller_said=self.last_agent,
                 price_so_far=self.amount,
+                shop_said_before=self.last_vendor,
             )
         except (aiohttp.ClientError, TimeoutError, sarvam.SarvamBusy):
             log.warning(
@@ -261,7 +284,9 @@ class LiveCall:
                 self.call_id,
             )
             heard = sarvam.Heard(en=said)
-        self.say("vendor", said, heard.en)
+        self.last_vendor = said
+        if heard.en != said:
+            self.say("vendor", said, heard.en, n)
         await self.record(heard, said, pcm)
 
     async def record(self, heard: sarvam.Heard, said: str, pcm: bytes) -> None:

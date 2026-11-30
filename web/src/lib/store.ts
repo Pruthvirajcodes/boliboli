@@ -1,7 +1,12 @@
 import { createCollection, localOnlyCollectionOptions } from "@tanstack/react-db";
 import type { CallStatus, Fact, LiveEvent, Shop } from "./types";
 
-export type Line = { speaker: "agent" | "vendor"; said: string; said_en: string };
+export type Line = {
+  n: number | null;
+  speaker: "agent" | "vendor";
+  said: string;
+  said_en: string;
+};
 
 export type CallCard = {
   id: string;
@@ -11,7 +16,7 @@ export type CallCard = {
   lines: Line[];
   fact: Fact | null;
   previous: number | null;
-  anchor: { anchor: number; ask: number } | null;
+  anchor: { anchor: number; ask: number; from: string } | null;
   reason: string | null;
 };
 
@@ -53,7 +58,16 @@ export function applyEvent(event: LiveEvent) {
     case "line":
       calls.update(event.call_id, (c) => {
         c.status = "live";
-        c.lines.push({ speaker: event.speaker, said: event.said, said_en: event.said_en });
+        const line = {
+          n: event.n ?? null,
+          speaker: event.speaker,
+          said: event.said,
+          said_en: event.said_en,
+        };
+        // A line comes once as soon as it's heard, then again with its English.
+        const at = line.n === null ? -1 : c.lines.findIndex((l) => l.n === line.n);
+        if (at >= 0) c.lines[at] = line;
+        else c.lines.push(line);
       });
       break;
     case "quote":
@@ -64,7 +78,7 @@ export function applyEvent(event: LiveEvent) {
       break;
     case "anchor":
       calls.update(event.call_id, (c) => {
-        c.anchor = { anchor: event.anchor, ask: event.ask };
+        c.anchor = { anchor: event.anchor, ask: event.ask, from: event.source_call_id };
       });
       break;
     case "call_ended":

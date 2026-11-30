@@ -32,10 +32,10 @@ Shops only answer the phone, so BoliBoli phones them for you.
 
 ## How it works
 
-1. **Speak one request** in Hinglish or English, for example: *"single room PG in Koramangala under 14k with power backup."*
-2. **Confirm intent chips** (`Koramangala · Single room · ≤₹14,000 · Power backup`). You can edit any chip, and you have 3 seconds to cancel before calls go out.
+1. **Speak one request** in any Indian language, or type it, for example: *"single room PG in Koramangala under 14k with power backup."* With a Sarvam key, Sarvam Saaras transcribes it; without one, the browser's speech recognition does.
+2. **See it understood.** Sarvam's model turns the request into a clean title and writes the brief every call agent follows: the main question, the follow-ups that matter for this kind of purchase, and the price to bargain towards. You have 3 seconds to cancel before calls go out.
 3. **Check the public index first.** If someone asked recently and the answer is still within its fresh window (7 days for PG rent, 60 minutes for medicine stock or lab slots), you get an instant zero-call answer marked *"Verified X min ago"*.
-4. **Call up to 5 shops in parallel.** Each agent speaks the vendor's language (Kannada, Hindi, Tamil, or Indian English), states that the call is recorded, asks one hidden-cost question (such as deposit, electricity, or maintenance), and reads prices and numbers back before trusting them.
+4. **Call up to 5 shops in parallel.** Each agent opens in the shop's language, states that the call is recorded, follows the brief, and reads prices back before trusting them. If the shopkeeper answers in another language, the agent switches to it mid-call. Every line shows up live on that shop's card, with its English.
 5. **Negotiate across calls.** One coordinator tracks all active calls and passes the lowest quote to the other agents on their next turn: *"bhaiya, paas mein 14k mil raha hai, 12.5k karoge?"*
 6. **Return verifiable proof.** Every price, stock, or slot answer is saved with a 6-second audio clip of the vendor saying it. Each result appears on a call card and is stored in the public index for the next person.
 
@@ -44,7 +44,7 @@ Shops only answer the phone, so BoliBoli phones them for you.
 
 ```mermaid
 flowchart TD
-    App["Mobile Web App (React PWA, browser speech)"]
+    App["Mobile Web App (React PWA, Sarvam or browser speech)"]
     Coord["API and Call Coordinator (Python + Pipecat)"]
     Index["Public index (SQLite file) + clips, on a Docker volume"]
 
@@ -70,9 +70,10 @@ flowchart TD
 ## Features
 
 - **Zero-call public index:** Checks recent answers first using category fresh windows (7 days for PG rent, 60 minutes for medicine stock and lab slots).
-- **Parallel multilingual agents:** Dials up to 5 shops at once in Kannada, Hindi, Tamil, and Indian English.
+- **Parallel multilingual agents:** Dials up to 5 shops at once and speaks any of Sarvam's 11 languages, following the shopkeeper if they switch.
+- **A brief per request:** Sarvam's model writes what to ask and how to bargain for each request, so a PG, a medicine or a course each get the right questions.
 - **Cross-call price anchoring:** Shares the lowest quote heard on any call with the other active workers to negotiate down.
-- **Verifiable call cards:** Each card displays a language badge, English transcript, anchor tag, total cost breakdown, playable 6-second vendor clip, and a WhatsApp share button.
+- **Verifiable call cards:** Each card shows the call's transcript live, in the shop's language with English under it, plus the anchor tag, extra costs and a playable 6-second vendor clip.
 
 ## Telephony edge cases
 
@@ -93,9 +94,10 @@ Real phone calls with noisy lines and rapid Indian speech need explicit guardrai
 | Live state | [TanStack DB](https://tanstack.com/db) | Every streamed event updates call cards through live queries |
 | API and calls | Python 3.13, FastAPI, uv | Holds the coordinator and every call in one process, so anchors reach the next turn |
 | Contract | Pydantic → OpenAPI → `openapi-typescript` | The web app's types are generated from the API models, so they cannot drift |
-| User speech | Browser speech recognition now, Wispr Flow API in live mode | Voice works with no keys; Wispr's API is gated |
+| User speech | Sarvam Saaras v3 (`/api/transcribe`), browser speech recognition without a key | Hears any Indian language; voice still works with no keys |
+| Request brief | Sarvam `sarvam-105b-conversations` (`/api/intent`) | Writes the title and each call's brief in under a second; rules stand in without a key |
 | Phone calls (live) | Pipecat 1.17 with Plivo bidirectional `<Stream>` WebSockets ([docs](docs/telephony-plivo-vobiz.md)) | One pipeline per call; Indian `+91` caller ID from a KYC'd Plivo number. Vobiz shares the protocol |
-| Vendor speech (live) | Sarvam Saaras v3 (8 kHz, server-side turn detection) and Bulbul v3 | Hears and speaks Kannada, Hindi, Tamil and Indian English on phone lines |
+| Vendor speech (live) | Sarvam Saaras v3 (8 kHz, language auto-detect, server-side turn detection) and Bulbul v3 | Hears whichever language the shop speaks; the voice switches to match each reply's script |
 | Agent replies (live) | Sarvam `sarvam-105b-conversations` | Same key as speech, so a whole call runs on one vendor |
 | Index | SQLite (WAL) on a Docker volume | One process writes, so no database server; facts with freshness windows and a 24-hour no-repeat rule |
 | Serving | Caddy | One port for the app, API, live events and clips |
@@ -162,13 +164,13 @@ boliboli/
 
 ## Roadmap
 
-- [x] Mobile-first PWA with voice input, editable intent chips and a 3-second cancel
+- [x] Mobile-first PWA with voice input in any Indian language, an AI-written title and call brief, and a 3-second cancel
 - [x] SIM mode with scripted vendors, runnable with `docker compose up` and no keys
 - [x] Coordinator that anchors calls with the best quote heard elsewhere
 - [x] Public index with freshness windows, 24-hour skip, and a clip for every saved fact
-- [x] Call cards with language badge, transcript, anchor tag, cost breakdown, clip and WhatsApp share
+- [x] Call cards with a live transcript, anchor tag, extra costs and clip
 - [x] Live mode: Plivo calls, Pipecat pipeline, Sarvam speech and replies, price extraction, clips, cross-call anchoring
-- [ ] Wispr Flow API for the user's speech (browser speech recognition for now), and spoken follow-ups into a live call
+- [ ] Spoken follow-ups into a live call
 - [ ] Recorded demo of live calls to consenting test numbers
 - [ ] Live edge cases: deferred callbacks ("call after 15 min"), numbers shared mid-call
 - [ ] Google Places lookup for real shop numbers (after Round 2; the demo uses a seeded list of consenting test numbers)
