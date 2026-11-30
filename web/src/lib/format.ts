@@ -1,23 +1,4 @@
-import type { Fact, Intent } from "./types";
-
-export const rupees = (n: number) => `₹${n.toLocaleString("en-IN")}`;
-
-const LOOKING_FOR = { pg: "Single room PG", medicine: "Medicine", lab: "Lab test slot" } as const;
-
-/** The request restated cleanly: the AI's title, or the rules' version without a key. */
-export function rewrite(intent: Intent) {
-  if (intent.title) return intent.title;
-  // Only rent requests have enough structure to restate; anything else stays as it was said.
-  if (intent.category !== "pg") return intent.text;
-  const needs = intent.needs ?? [];
-  return [
-    `${LOOKING_FOR[intent.category]} in ${intent.area}`,
-    intent.budget ? `under ${rupees(intent.budget)}` : "",
-    needs.length ? `with ${needs.join(" and ").toLowerCase()}` : "",
-  ]
-    .filter(Boolean)
-    .join(", ");
-}
+import type { CallSummary, Language, Outcome } from "./types";
 
 export function ago(iso: string) {
   const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
@@ -29,14 +10,49 @@ export function ago(iso: string) {
   return `${days} day${days === 1 ? "" : "s"} ago`;
 }
 
-/** Rent plus the monthly hidden costs (deposits are shown, not added). */
-export function monthlyTotal(fact: Fact) {
-  const monthly = (fact.costs ?? []).filter((c) => !/deposit|advance/i.test(c.label));
-  return fact.amount + monthly.reduce((sum, c) => sum + c.amount, 0);
+/** 27 seconds as "0:27". */
+export function clock(seconds: number) {
+  const s = Math.max(0, Math.round(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-export function whatsappLink(fact: Fact) {
-  const clip = new URL(fact.clip_url, location.origin).toString();
-  const text = `${fact.shop.name} (${fact.shop.area}) said ${rupees(fact.amount)}. Hear it: ${clip}`;
-  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+/** Each language in its own name, the way a shopkeeper would write it. */
+export const LANGUAGE_NAME: Record<Language, string> = {
+  kn: "ಕನ್ನಡ",
+  hi: "हिंदी",
+  ta: "தமிழ்",
+  te: "తెలుగు",
+  ml: "മലയാളം",
+  mr: "मराठी",
+  bn: "বাংলা",
+  gu: "ગુજરાતી",
+  pa: "ਪੰਜਾਬੀ",
+  od: "ଓଡ଼ିଆ",
+  en: "English",
+};
+
+const OUTCOME: Record<Outcome, string> = {
+  answered: "Answered",
+  callback_later: "Call back later",
+  not_owner: "Owner not in",
+  person_unavailable: "Person not available",
+  not_available: "Not available",
+  needs_info: "Needs your answer",
+  wrong_number: "Wrong number",
+  refused: "Didn't want to talk",
+  busy: "Line busy",
+  voicemail: "Voicemail",
+  ivr: "Automated menu",
+  no_answer: "No answer",
+  failed: "Call failed",
+};
+
+/** How a call ended, in plain words: "Call back after 5 pm", "Owner not in". */
+export function outcomeLabel(outcome: Outcome, summary?: CallSummary | null) {
+  if (outcome === "callback_later" && summary?.callback_at) {
+    return `Call back ${summary.callback_at}`;
+  }
+  return OUTCOME[outcome];
 }
+
+export const telLink = (phone: string) => `tel:${phone.replace(/[^\d+]/g, "")}`;

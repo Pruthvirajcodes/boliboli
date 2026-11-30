@@ -4,7 +4,7 @@ import { Ambient } from "./components/Ambient";
 import { DotGrid } from "./components/DotGrid";
 import { PastCalls } from "./components/PastCalls";
 import { Home } from "./pages/Home";
-import { Search } from "./pages/Search";
+import { Thread } from "./pages/Thread";
 
 export default function App() {
   const [menu, setMenu] = useState(false);
@@ -19,11 +19,11 @@ export default function App() {
     <>
       <Ambient />
       <DotGrid />
-      {/* On wide screens the page makes room for the past calls column. */}
+      {/* On wide screens the page makes room for the past chats column. */}
       <div className="lg:pr-80">
         <Switch>
           <Route path="/" component={Home} />
-          <Route path="/s/:id">{(params) => <Search key={params.id} id={params.id} />}</Route>
+          <Route path="/t/:id">{(params) => <Thread key={params.id} id={params.id} />}</Route>
           <Route>
             <Home />
           </Route>

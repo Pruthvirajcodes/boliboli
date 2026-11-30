@@ -21,26 +21,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/intent": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Intent
-         * @description The request read into a title and a call brief by Sarvam's model; rules without a key.
-         */
-        post: operations["intent_api_intent_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/transcribe": {
         parameters: {
             query?: never;
@@ -61,7 +41,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/searches": {
+    "/api/threads": {
         parameters: {
             query?: never;
             header?: never;
@@ -70,28 +50,31 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create Search */
-        post: operations["create_search_api_searches_post"];
+        /**
+         * Create Thread
+         * @description Starts a conversation with its first message. Follow it on /ws/threads/{id}.
+         */
+        post: operations["create_thread_api_threads_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/events/schema": {
+    "/api/threads/{thread_id}/messages": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * Event Schema
-         * @description Never called by the app. Exposes the live event types in OpenAPI for codegen.
-         */
-        get: operations["event_schema_api_events_schema_get"];
+        get?: never;
         put?: never;
-        post?: never;
+        /**
+         * Post Message
+         * @description The customer's next message: an answer, a follow-up, or "try other shops".
+         */
+        post: operations["post_message_api_threads__thread_id__messages_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -231,12 +214,6 @@ export interface components {
             /** Call Id */
             call_id: string;
             /**
-             * Status
-             * @default done
-             * @enum {string}
-             */
-            status: "dialing" | "live" | "done" | "busy" | "switched_off" | "callback";
-            /**
              * Outcome
              * @default answered
              * @enum {string}
@@ -344,45 +321,6 @@ export interface components {
             /** Label */
             label: string;
         };
-        /** Cost */
-        Cost: {
-            /** Label */
-            label: string;
-            /** Amount */
-            amount: number;
-            /** Note */
-            note?: string | null;
-        };
-        /**
-         * Fact
-         * @description A price, stock or slot a vendor said out loud, with the clip as proof.
-         */
-        Fact: {
-            shop: components["schemas"]["Shop"];
-            /**
-             * Category
-             * @enum {string}
-             */
-            category: "pg" | "medicine" | "lab" | "other";
-            /** Amount */
-            amount: number;
-            /**
-             * Costs
-             * @default []
-             */
-            costs: components["schemas"]["Cost"][];
-            /** Clip Url */
-            clip_url: string;
-            /** Said */
-            said: string;
-            /** Said En */
-            said_en: string;
-            /**
-             * Verified At
-             * Format: date-time
-             */
-            verified_at: string;
-        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -424,54 +362,6 @@ export interface components {
             /** Language */
             language?: ("kn" | "hi" | "ta" | "te" | "ml" | "mr" | "bn" | "gu" | "pa" | "od" | "en") | null;
         };
-        /** IndexHit */
-        IndexHit: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "index_hit";
-            fact: components["schemas"]["Fact"];
-        };
-        /** Intent */
-        Intent: {
-            /** Text */
-            text: string;
-            /**
-             * Category
-             * @enum {string}
-             */
-            category: "pg" | "medicine" | "lab" | "other";
-            /** Area */
-            area: string;
-            /** Budget */
-            budget?: number | null;
-            /**
-             * Needs
-             * @default []
-             */
-            needs: string[];
-            /**
-             * Title
-             * @default
-             */
-            title: string;
-            /**
-             * Price Label
-             * @default
-             */
-            price_label: string;
-            /**
-             * Steps
-             * @default []
-             */
-            steps: string[];
-        };
-        /** IntentRequest */
-        IntentRequest: {
-            /** Text */
-            text: string;
-        };
         /**
          * MasterSaid
          * @description The master agent speaking in the thread.
@@ -501,6 +391,19 @@ export interface components {
              */
             questions: string[];
         };
+        /** Message */
+        Message: {
+            /** Text */
+            text: string;
+        };
+        /** Posted */
+        Posted: {
+            /**
+             * Ok
+             * @default true
+             */
+            ok: boolean;
+        };
         /**
          * Price
          * @description A firm price the shop said, when there is one.
@@ -513,17 +416,6 @@ export interface components {
              * @default
              */
             unit: string;
-        };
-        /** QuoteHeard */
-        QuoteHeard: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "quote";
-            /** Call Id */
-            call_id: string;
-            fact: components["schemas"]["Fact"];
         };
         /** Recommendation */
         Recommendation: {
@@ -547,25 +439,6 @@ export interface components {
             round: number;
             /** Calls */
             calls: number;
-        };
-        /** SearchCreated */
-        SearchCreated: {
-            /** Search Id */
-            search_id: string;
-        };
-        /** SearchDone */
-        SearchDone: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "done";
-            /** Best Call Id */
-            best_call_id?: string | null;
-        };
-        /** SearchRequest */
-        SearchRequest: {
-            intent: components["schemas"]["Intent"];
         };
         /** Shop */
         Shop: {
@@ -592,6 +465,16 @@ export interface components {
             rating?: number | null;
             /** Address */
             address?: string | null;
+        };
+        /** ThreadCreate */
+        ThreadCreate: {
+            /** Text */
+            text: string;
+        };
+        /** ThreadCreated */
+        ThreadCreated: {
+            /** Thread Id */
+            thread_id: string;
         };
         /**
          * TurnDone
@@ -685,39 +568,6 @@ export interface operations {
             };
         };
     };
-    intent_api_intent_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["IntentRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Intent"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     transcribe_api_transcribe_post: {
         parameters: {
             query?: never;
@@ -738,7 +588,7 @@ export interface operations {
             };
         };
     };
-    create_search_api_searches_post: {
+    create_thread_api_threads_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -747,7 +597,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SearchRequest"];
+                "application/json": components["schemas"]["ThreadCreate"];
             };
         };
         responses: {
@@ -757,7 +607,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SearchCreated"];
+                    "application/json": components["schemas"]["ThreadCreated"];
                 };
             };
             /** @description Validation Error */
@@ -771,14 +621,20 @@ export interface operations {
             };
         };
     };
-    event_schema_api_events_schema_get: {
+    post_message_api_threads__thread_id__messages_post: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                thread_id: string;
+            };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Message"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -786,7 +642,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": (components["schemas"]["IndexHit"] | components["schemas"]["CallStarted"] | components["schemas"]["CallLine"] | components["schemas"]["QuoteHeard"] | components["schemas"]["CallEnded"] | components["schemas"]["SearchDone"])[];
+                    "application/json": components["schemas"]["Posted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

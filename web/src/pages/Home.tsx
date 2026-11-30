@@ -3,51 +3,47 @@ import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { AskAnything } from "../components/AskAnything";
+import { KeysDialog } from "../components/KeysDialog";
 import { MicButton } from "../components/MicButton";
-import { RequestTitle } from "../components/RequestTitle";
 import { TopBar } from "../components/TopBar";
 import { api } from "../lib/api";
 import { pulseFrom, setActive } from "../lib/pulse";
-import { rememberSearch } from "../lib/recent";
 import { useSpeech } from "../lib/speech";
-import type { Intent } from "../lib/types";
 
 const EXAMPLES = [
-  "Single room PG in Koramangala under 14k with power backup",
-  "PG in Koramangala with food and wifi under 13k",
+  "Single room PG in Koramangala under 14k with food",
+  "Dolo 650, two strips, near Indiranagar",
 ];
 const CANCEL_WINDOW_MS = 3000;
 
 export function Home() {
   const [, navigate] = useLocation();
-  const [intent, setIntent] = useState<Intent | null>(null);
+  const [request, setRequest] = useState<string | null>(null); // heard; calls go out after the cancel window
   const [replay, setReplay] = useState<string | null>(null); // an example being "spoken"
   const [typing, setTyping] = useState(false);
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [example, setExample] = useState(0);
   const [server, setServer] = useState(false); // the API can transcribe (Sarvam)
+  const [simulated, setSimulated] = useState(false);
   const timers = useRef<number[]>([]);
 
   useEffect(() => {
     api.health().then(
-      (h) => setServer(h.transcribe ?? false),
+      (h) => {
+        setServer(h.transcribe ?? false);
+        setSimulated(h.simulated ?? false);
+      },
       () => setServer(false),
     );
   }, []);
 
-  const understand = useCallback(async (text: string) => {
+  const understand = useCallback((text: string) => {
     setError(null);
     setTyping(false);
-    setReplay(text); // keep the words on screen while they're read
+    setReplay(null);
     pulseFrom(null, 1.2);
-    try {
-      setIntent(await api.intent(text));
-    } catch {
-      setError("Couldn't reach boliboli. Check the API is running, then try again.");
-    } finally {
-      setReplay(null);
-    }
+    setRequest(text);
   }, []);
 
   /** Plays words back as if they were being spoken, then reads them as the request. */
@@ -61,7 +57,7 @@ export function Home() {
         );
       });
       timers.current.push(
-        window.setTimeout(() => void understand(text), 250 + words.length * 130 + 500),
+        window.setTimeout(() => understand(text), 250 + words.length * 130 + 500),
       );
     },
     [understand],
@@ -81,31 +77,30 @@ export function Home() {
 
   // The dot field is on only while something is happening.
   useEffect(() => {
-    setActive("home", listening || intent !== null);
+    setActive("home", listening || request !== null);
     return () => setActive("home", false);
-  }, [listening, intent]);
+  }, [listening, request]);
 
   useEffect(() => {
-    if (listening || intent) return;
+    if (listening || request) return;
     const t = setInterval(() => setExample((i) => (i + 1) % EXAMPLES.length), 5200);
     return () => clearInterval(t);
-  }, [listening, intent]);
+  }, [listening, request]);
 
-  // Once we understand the request, calls go out after a short window to cancel.
+  // Once the request is heard, the chat starts after a short window to cancel.
   useEffect(() => {
-    if (!intent) return;
+    if (!request) return;
     const t = setTimeout(async () => {
       try {
-        const { search_id } = await api.search(intent);
-        rememberSearch(search_id, intent);
-        navigate(`/s/${search_id}`);
+        const { thread_id } = await api.createThread(request);
+        navigate(`/t/${thread_id}`);
       } catch {
-        setError("Couldn't start the calls. Try again.");
-        setIntent(null);
+        setError("Couldn't reach boliboli. Check the API is running, then try again.");
+        setRequest(null);
       }
     }, CANCEL_WINDOW_MS);
     return () => clearTimeout(t);
-  }, [intent, navigate]);
+  }, [request, navigate]);
 
   const onMic = speech.listening
     ? speech.stop
@@ -123,10 +118,10 @@ export function Home() {
       <TopBar />
 
       <main
-        className={`flex flex-1 flex-col ${intent ? "justify-start" : "items-center justify-center text-center"}`}
+        className={`flex flex-1 flex-col ${request ? "justify-start" : "items-center justify-center text-center"}`}
       >
         <AnimatePresence mode="wait" initial={false}>
-          {intent ? (
+          {request ? (
             <motion.div
               key="request"
               initial={{ opacity: 0, y: 60, filter: "blur(8px)" }}
@@ -135,29 +130,16 @@ export function Home() {
               transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
               className="mt-2 flex flex-1 flex-col"
             >
-              <RequestTitle intent={intent} />
-              {intent.title && intent.title !== intent.text && (
-                <p className="mt-1.5 text-sm text-ink-soft">“{intent.text}”</p>
-              )}
-              {intent.steps.length > 0 && (
-                <div className="mt-5">
-                  <p className="text-sm font-semibold">On each call we'll</p>
-                  <ul className="mt-1.5 space-y-1 text-sm text-ink-soft">
-                    {intent.steps.map((step) => (
-                      <li key={step} className="flex gap-2">
-                        <span aria-hidden>·</span>
-                        {step}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+              <p className="font-mono text-xs text-ink-faint">You</p>
+              <h1 className="mt-1 text-left text-[22px] leading-snug font-medium tracking-[-0.015em] text-balance">
+                {request}
+              </h1>
               <div className="flex flex-1 flex-col items-center justify-center gap-5">
                 <Countdown ms={CANCEL_WINDOW_MS} />
-                <p className="text-lg font-bold">Finding shops in {intent.area}</p>
+                <p className="text-lg font-semibold">Calling shops for you</p>
                 <button
                   type="button"
-                  onClick={() => setIntent(null)}
+                  onClick={() => setRequest(null)}
                   className="glass h-11 rounded-full px-6 text-sm font-semibold"
                 >
                   Cancel
@@ -212,7 +194,7 @@ export function Home() {
         )}
       </main>
 
-      {!intent && (
+      {!request && (
         <footer className="relative flex items-center justify-center pt-6">
           <MicButton listening={speech.listening} onClick={onMic} />
           {!listening && (
@@ -238,7 +220,7 @@ export function Home() {
             transition={{ type: "spring", stiffness: 420, damping: 34 }}
             onSubmit={(e) => {
               e.preventDefault();
-              if (typed.trim()) void understand(typed.trim());
+              if (typed.trim()) understand(typed.trim());
             }}
             className="fixed inset-x-0 bottom-0 z-20 mx-auto flex max-w-md lg:right-80 items-center gap-2 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
           >
@@ -272,6 +254,7 @@ export function Home() {
           </motion.form>
         )}
       </AnimatePresence>
+      <KeysDialog simulated={simulated} />
     </div>
   );
 }

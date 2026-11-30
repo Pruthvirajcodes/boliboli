@@ -1,38 +1,41 @@
 import { useSyncExternalStore } from "react";
-import type { CallCard, IndexCard } from "./store";
-import type { Intent } from "./types";
+import type { ThreadEvent } from "./types";
 
-/** A finished search, kept on this device so it can be reopened later. */
-export type PastSearch = {
+/** A chat kept on this device, so it can be reopened after the server forgets it. */
+export type PastThread = {
   id: string;
   at: string;
-  intent: Intent;
-  best: { amount: number; shop: string } | null;
-  calls: CallCard[];
-  hits: IndexCard[];
+  title: string;
+  /** The latest answer's opening sentence. */
+  lead: string | null;
+  events: ThreadEvent[];
 };
 
-const KEY = "boliboli:past";
+const KEY = "boliboli:threads";
 const MAX = 30;
 const listeners = new Set<() => void>();
-let cache: PastSearch[] | null = null;
+let cache: PastThread[] | null = null;
 
-function load(): PastSearch[] {
+function load(): PastThread[] {
   if (cache) return cache;
   try {
-    cache = JSON.parse(localStorage.getItem(KEY) ?? "[]") as PastSearch[];
+    cache = JSON.parse(localStorage.getItem(KEY) ?? "[]") as PastThread[];
   } catch {
     cache = [];
   }
   return cache;
 }
 
-export function savePast(entry: PastSearch) {
+export function savePast(entry: PastThread) {
   cache = [entry, ...load().filter((p) => p.id !== entry.id)].slice(0, MAX);
-  try {
-    localStorage.setItem(KEY, JSON.stringify(cache));
-  } catch {
-    // Storage blocked or full: the list still works for this visit.
+  // If storage is full, forget the oldest chats until it fits.
+  for (let keep = cache.length; keep > 0; keep = Math.floor(keep / 2)) {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(cache.slice(0, keep)));
+      break;
+    } catch {
+      // Storage blocked or full: the list still works for this visit.
+    }
   }
   listeners.forEach((l) => l());
 }

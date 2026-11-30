@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "BoliBoli API",
-  "version": "0.1.0"
+  "version": "0.2.0"
  },
  "paths": {
   "/api/health": {
@@ -16,45 +16,6 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/Health"
-        }
-       }
-      }
-     }
-    }
-   }
-  },
-  "/api/intent": {
-   "post": {
-    "summary": "Intent",
-    "description": "The request read into a title and a call brief by Sarvam's model; rules without a key.",
-    "operationId": "intent_api_intent_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/IntentRequest"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "description": "Successful Response",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/Intent"
-        }
-       }
-      }
-     },
-     "422": {
-      "description": "Validation Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
         }
        }
       }
@@ -81,15 +42,16 @@
     }
    }
   },
-  "/api/searches": {
+  "/api/threads": {
    "post": {
-    "summary": "Create Search",
-    "operationId": "create_search_api_searches_post",
+    "summary": "Create Thread",
+    "description": "Starts a conversation with its first message. Follow it on /ws/threads/{id}.",
+    "operationId": "create_thread_api_threads_post",
     "requestBody": {
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/SearchRequest"
+        "$ref": "#/components/schemas/ThreadCreate"
        }
       }
      },
@@ -101,7 +63,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/SearchCreated"
+         "$ref": "#/components/schemas/ThreadCreated"
         }
        }
       }
@@ -119,52 +81,49 @@
     }
    }
   },
-  "/api/events/schema": {
-   "get": {
-    "summary": "Event Schema",
-    "description": "Never called by the app. Exposes the live event types in OpenAPI for codegen.",
-    "operationId": "event_schema_api_events_schema_get",
+  "/api/threads/{thread_id}/messages": {
+   "post": {
+    "summary": "Post Message",
+    "description": "The customer's next message: an answer, a follow-up, or \"try other shops\".",
+    "operationId": "post_message_api_threads__thread_id__messages_post",
+    "parameters": [
+     {
+      "name": "thread_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Thread Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Message"
+       }
+      }
+     }
+    },
     "responses": {
      "200": {
       "description": "Successful Response",
       "content": {
        "application/json": {
         "schema": {
-         "items": {
-          "oneOf": [
-           {
-            "$ref": "#/components/schemas/IndexHit"
-           },
-           {
-            "$ref": "#/components/schemas/CallStarted"
-           },
-           {
-            "$ref": "#/components/schemas/CallLine"
-           },
-           {
-            "$ref": "#/components/schemas/QuoteHeard"
-           },
-           {
-            "$ref": "#/components/schemas/CallEnded"
-           },
-           {
-            "$ref": "#/components/schemas/SearchDone"
-           }
-          ],
-          "discriminator": {
-           "propertyName": "type",
-           "mapping": {
-            "index_hit": "#/components/schemas/IndexHit",
-            "call_started": "#/components/schemas/CallStarted",
-            "line": "#/components/schemas/CallLine",
-            "quote": "#/components/schemas/QuoteHeard",
-            "call_ended": "#/components/schemas/CallEnded",
-            "done": "#/components/schemas/SearchDone"
-           }
-          }
-         },
-         "type": "array",
-         "title": "Response Event Schema Api Events Schema Get"
+         "$ref": "#/components/schemas/Posted"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
         }
        }
       }
@@ -472,19 +431,6 @@
       "type": "string",
       "title": "Call Id"
      },
-     "status": {
-      "type": "string",
-      "enum": [
-       "dialing",
-       "live",
-       "done",
-       "busy",
-       "switched_off",
-       "callback"
-      ],
-      "title": "Status",
-      "default": "done"
-     },
      "outcome": {
       "type": "string",
       "enum": [
@@ -766,93 +712,6 @@
     "title": "Chip",
     "description": "The one thing worth showing at a glance: \"\u20b913,500 / month\", \"In stock\", \"Sat 7:30 am\"."
    },
-   "Cost": {
-    "properties": {
-     "label": {
-      "type": "string",
-      "title": "Label"
-     },
-     "amount": {
-      "type": "integer",
-      "title": "Amount"
-     },
-     "note": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Note"
-     }
-    },
-    "type": "object",
-    "required": [
-     "label",
-     "amount"
-    ],
-    "title": "Cost"
-   },
-   "Fact": {
-    "properties": {
-     "shop": {
-      "$ref": "#/components/schemas/Shop"
-     },
-     "category": {
-      "type": "string",
-      "enum": [
-       "pg",
-       "medicine",
-       "lab",
-       "other"
-      ],
-      "title": "Category"
-     },
-     "amount": {
-      "type": "integer",
-      "title": "Amount"
-     },
-     "costs": {
-      "items": {
-       "$ref": "#/components/schemas/Cost"
-      },
-      "type": "array",
-      "title": "Costs",
-      "default": []
-     },
-     "clip_url": {
-      "type": "string",
-      "title": "Clip Url"
-     },
-     "said": {
-      "type": "string",
-      "title": "Said"
-     },
-     "said_en": {
-      "type": "string",
-      "title": "Said En"
-     },
-     "verified_at": {
-      "type": "string",
-      "format": "date-time",
-      "title": "Verified At"
-     }
-    },
-    "type": "object",
-    "required": [
-     "shop",
-     "category",
-     "amount",
-     "clip_url",
-     "said",
-     "said_en",
-     "verified_at"
-    ],
-    "title": "Fact",
-    "description": "A price, stock or slot a vendor said out loud, with the clip as proof."
-   },
    "HTTPValidationError": {
     "properties": {
      "detail": {
@@ -949,103 +808,6 @@
     ],
     "title": "Heard"
    },
-   "IndexHit": {
-    "properties": {
-     "type": {
-      "type": "string",
-      "const": "index_hit",
-      "title": "Type",
-      "default": "index_hit"
-     },
-     "fact": {
-      "$ref": "#/components/schemas/Fact"
-     }
-    },
-    "type": "object",
-    "required": [
-     "fact"
-    ],
-    "title": "IndexHit"
-   },
-   "Intent": {
-    "properties": {
-     "text": {
-      "type": "string",
-      "title": "Text"
-     },
-     "category": {
-      "type": "string",
-      "enum": [
-       "pg",
-       "medicine",
-       "lab",
-       "other"
-      ],
-      "title": "Category"
-     },
-     "area": {
-      "type": "string",
-      "title": "Area"
-     },
-     "budget": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Budget"
-     },
-     "needs": {
-      "items": {
-       "type": "string"
-      },
-      "type": "array",
-      "title": "Needs",
-      "default": []
-     },
-     "title": {
-      "type": "string",
-      "title": "Title",
-      "default": ""
-     },
-     "price_label": {
-      "type": "string",
-      "title": "Price Label",
-      "default": ""
-     },
-     "steps": {
-      "items": {
-       "type": "string"
-      },
-      "type": "array",
-      "title": "Steps",
-      "default": []
-     }
-    },
-    "type": "object",
-    "required": [
-     "text",
-     "category",
-     "area"
-    ],
-    "title": "Intent"
-   },
-   "IntentRequest": {
-    "properties": {
-     "text": {
-      "type": "string",
-      "title": "Text"
-     }
-    },
-    "type": "object",
-    "required": [
-     "text"
-    ],
-    "title": "IntentRequest"
-   },
    "MasterSaid": {
     "properties": {
      "type": {
@@ -1089,6 +851,30 @@
     "title": "MasterSaid",
     "description": "The master agent speaking in the thread.\n\nquestion: it needs something from the customer (the turn ends, waiting).\nthinking: a short honest note between steps (\"2 of 3 only open Monday. Trying 3 more.\").\nreply: an answer that needed no calls."
    },
+   "Message": {
+    "properties": {
+     "text": {
+      "type": "string",
+      "title": "Text"
+     }
+    },
+    "type": "object",
+    "required": [
+     "text"
+    ],
+    "title": "Message"
+   },
+   "Posted": {
+    "properties": {
+     "ok": {
+      "type": "boolean",
+      "title": "Ok",
+      "default": true
+     }
+    },
+    "type": "object",
+    "title": "Posted"
+   },
    "Price": {
     "properties": {
      "amount": {
@@ -1107,29 +893,6 @@
     ],
     "title": "Price",
     "description": "A firm price the shop said, when there is one."
-   },
-   "QuoteHeard": {
-    "properties": {
-     "type": {
-      "type": "string",
-      "const": "quote",
-      "title": "Type",
-      "default": "quote"
-     },
-     "call_id": {
-      "type": "string",
-      "title": "Call Id"
-     },
-     "fact": {
-      "$ref": "#/components/schemas/Fact"
-     }
-    },
-    "type": "object",
-    "required": [
-     "call_id",
-     "fact"
-    ],
-    "title": "QuoteHeard"
    },
    "Recommendation": {
     "properties": {
@@ -1182,54 +945,6 @@
      "calls"
     ],
     "title": "RoundStarted"
-   },
-   "SearchCreated": {
-    "properties": {
-     "search_id": {
-      "type": "string",
-      "title": "Search Id"
-     }
-    },
-    "type": "object",
-    "required": [
-     "search_id"
-    ],
-    "title": "SearchCreated"
-   },
-   "SearchDone": {
-    "properties": {
-     "type": {
-      "type": "string",
-      "const": "done",
-      "title": "Type",
-      "default": "done"
-     },
-     "best_call_id": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Best Call Id"
-     }
-    },
-    "type": "object",
-    "title": "SearchDone"
-   },
-   "SearchRequest": {
-    "properties": {
-     "intent": {
-      "$ref": "#/components/schemas/Intent"
-     }
-    },
-    "type": "object",
-    "required": [
-     "intent"
-    ],
-    "title": "SearchRequest"
    },
    "Shop": {
     "properties": {
@@ -1308,6 +1023,32 @@
      "language"
     ],
     "title": "Shop"
+   },
+   "ThreadCreate": {
+    "properties": {
+     "text": {
+      "type": "string",
+      "title": "Text"
+     }
+    },
+    "type": "object",
+    "required": [
+     "text"
+    ],
+    "title": "ThreadCreate"
+   },
+   "ThreadCreated": {
+    "properties": {
+     "thread_id": {
+      "type": "string",
+      "title": "Thread Id"
+     }
+    },
+    "type": "object",
+    "required": [
+     "thread_id"
+    ],
+    "title": "ThreadCreated"
    },
    "TurnDone": {
     "properties": {
