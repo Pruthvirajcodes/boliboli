@@ -12,3 +12,6 @@ __pycache__/
 api/data/
 data/
 .pytest_cache/
+
+# Design explorations: kept locally, not shipped
+designs/*.html
