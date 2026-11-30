@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <rect width="1280" height="640" fill="#FFC52E"/>
+  <!-- icon mark from icon.svg, scaled 0.6 and centered -->
+  <g transform="translate(340 6) scale(0.6)">
+    <rect x="156" y="352" width="414" height="320" rx="160" fill="#141B3D"/>
+    <path d="M236 600L214 770L360 662Z" fill="#141B3D"/>
+    <g fill="none" stroke="#141B3D" stroke-width="46" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M560 512H612"/>
+      <path d="M612 512C668 512 668 340 744 340"/>
+      <path d="M612 512C668 512 668 512 744 512"/>
+      <path d="M612 512C668 512 668 684 744 684"/>
+    </g>
+    <circle cx="780" cy="340" r="50" fill="#141B3D"/>
+    <circle cx="780" cy="512" r="50" fill="#141B3D"/>
+    <circle cx="780" cy="684" r="64" fill="#141B3D"/>
+    <circle cx="780" cy="684" r="30" fill="#FFC52E"/>
+  </g>
+</svg>
