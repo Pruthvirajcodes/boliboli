@@ -15,8 +15,6 @@ export type CallCard = {
   status: CallStatus;
   lines: Line[];
   fact: Fact | null;
-  previous: number | null;
-  anchor: { anchor: number; ask: number; from: string } | null;
   reason: string | null;
 };
 
@@ -50,8 +48,6 @@ export function applyEvent(event: LiveEvent) {
         status: "dialing",
         lines: [],
         fact: null,
-        previous: null,
-        anchor: null,
         reason: null,
       });
       break;
@@ -73,12 +69,6 @@ export function applyEvent(event: LiveEvent) {
     case "quote":
       calls.update(event.call_id, (c) => {
         c.fact = event.fact;
-        c.previous = event.previous ?? null;
-      });
-      break;
-    case "anchor":
-      calls.update(event.call_id, (c) => {
-        c.anchor = { anchor: event.anchor, ask: event.ask, from: event.source_call_id };
       });
       break;
     case "call_ended":

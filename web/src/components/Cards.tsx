@@ -15,7 +15,6 @@ function Row({
   id,
   name,
   amount,
-  previous,
   muted,
   best,
   children,
@@ -25,7 +24,6 @@ function Row({
   id?: string;
   name: string;
   amount?: number;
-  previous?: number | null;
   muted?: boolean;
   best?: boolean;
   children?: React.ReactNode;
@@ -51,9 +49,6 @@ function Row({
         <div className="flex items-baseline justify-between gap-3">
           <h3 className="truncate font-semibold">{name}</h3>
           <div className="flex shrink-0 items-baseline gap-2">
-            {previous ? (
-              <span className="text-sm text-ink-soft line-through">{rupees(previous)}</span>
-            ) : null}
             {amount !== undefined && <Rupees amount={amount} className="text-lg font-bold" />}
             {details && (
               <ChevronDown
@@ -113,18 +108,9 @@ export function IndexRow({ card, best }: { card: IndexCard; best?: boolean }) {
   );
 }
 
-export function CallRow({
-  call,
-  best,
-  anchorFrom,
-}: {
-  call: Call;
-  best?: boolean;
-  anchorFrom?: string;
-}) {
+export function CallRow({ call, best }: { call: Call; best?: boolean }) {
   const failed = call.status === "busy" || call.status === "switched_off";
   const last = call.lines.at(-1);
-  const ongoing = call.status === "dialing" || call.status === "live";
 
   // One line of status, in the order we can know things.
   const status =
@@ -145,7 +131,6 @@ export function CallRow({
       id={call.id}
       name={call.shop.name}
       amount={call.fact?.amount}
-      previous={call.previous}
       muted={failed}
       best={best}
       live={
@@ -158,12 +143,6 @@ export function CallRow({
       {status && (
         <p aria-live="polite" className="mt-0.5 line-clamp-2 text-sm text-ink-soft">
           {status}
-        </p>
-      )}
-
-      {call.anchor && (ongoing || call.previous) && (
-        <p className="mt-1 text-sm font-medium text-brand">
-          Told them {anchorFrom ?? "another shop"} said {rupees(call.anchor.anchor)}
         </p>
       )}
     </Row>

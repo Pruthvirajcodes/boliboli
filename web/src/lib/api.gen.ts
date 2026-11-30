@@ -119,22 +119,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** AnchorUsed */
-        AnchorUsed: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "anchor";
-            /** Call Id */
-            call_id: string;
-            /** Anchor */
-            anchor: number;
-            /** Ask */
-            ask: number;
-            /** Source Call Id */
-            source_call_id: string;
-        };
         /** CallEnded */
         CallEnded: {
             /**
@@ -307,8 +291,6 @@ export interface components {
             /** Call Id */
             call_id: string;
             fact: components["schemas"]["Fact"];
-            /** Previous */
-            previous?: number | null;
         };
         /** SearchCreated */
         SearchCreated: {
@@ -488,7 +470,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": (components["schemas"]["IndexHit"] | components["schemas"]["CallStarted"] | components["schemas"]["CallLine"] | components["schemas"]["QuoteHeard"] | components["schemas"]["AnchorUsed"] | components["schemas"]["CallEnded"] | components["schemas"]["SearchDone"])[];
+                    "application/json": (components["schemas"]["IndexHit"] | components["schemas"]["CallStarted"] | components["schemas"]["CallLine"] | components["schemas"]["QuoteHeard"] | components["schemas"]["CallEnded"] | components["schemas"]["SearchDone"])[];
                 };
             };
         };

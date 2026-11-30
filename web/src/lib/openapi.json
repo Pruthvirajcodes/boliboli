@@ -145,9 +145,6 @@
             "$ref": "#/components/schemas/QuoteHeard"
            },
            {
-            "$ref": "#/components/schemas/AnchorUsed"
-           },
-           {
             "$ref": "#/components/schemas/CallEnded"
            },
            {
@@ -161,7 +158,6 @@
             "call_started": "#/components/schemas/CallStarted",
             "line": "#/components/schemas/CallLine",
             "quote": "#/components/schemas/QuoteHeard",
-            "anchor": "#/components/schemas/AnchorUsed",
             "call_ended": "#/components/schemas/CallEnded",
             "done": "#/components/schemas/SearchDone"
            }
@@ -197,40 +193,6 @@
  },
  "components": {
   "schemas": {
-   "AnchorUsed": {
-    "properties": {
-     "type": {
-      "type": "string",
-      "const": "anchor",
-      "title": "Type",
-      "default": "anchor"
-     },
-     "call_id": {
-      "type": "string",
-      "title": "Call Id"
-     },
-     "anchor": {
-      "type": "integer",
-      "title": "Anchor"
-     },
-     "ask": {
-      "type": "integer",
-      "title": "Ask"
-     },
-     "source_call_id": {
-      "type": "string",
-      "title": "Source Call Id"
-     }
-    },
-    "type": "object",
-    "required": [
-     "call_id",
-     "anchor",
-     "ask",
-     "source_call_id"
-    ],
-    "title": "AnchorUsed"
-   },
    "CallEnded": {
     "properties": {
      "type": {
@@ -625,17 +587,6 @@
      },
      "fact": {
       "$ref": "#/components/schemas/Fact"
-     },
-     "previous": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Previous"
      }
     },
     "type": "object",

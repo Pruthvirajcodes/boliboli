@@ -30,7 +30,7 @@ export function Search({ id }: { id: string }) {
       id,
       (event) => {
         applyEvent(event);
-        if (event.type === "line" || event.type === "quote" || event.type === "anchor") {
+        if (event.type === "line" || event.type === "quote") {
           const strength = event.type === "line" ? 0.7 : 1.2;
           requestAnimationFrame(() =>
             pulseFrom(document.querySelector(`[data-call="${event.call_id}"]`), strength),
@@ -81,7 +81,6 @@ export function Search({ id }: { id: string }) {
   ];
   const inBudget = facts.filter((f) => !intent?.budget || f.amount <= intent.budget);
   const best = [...(inBudget.length ? inBudget : facts)].sort((a, b) => a.amount - b.amount)[0];
-  const nameOf = (callId: string) => callCards.find((c) => c.id === callId)?.shop.name;
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-md flex-col px-5 pt-[env(safe-area-inset-top)] pb-10">
@@ -138,12 +137,7 @@ export function Search({ id }: { id: string }) {
               <IndexRow key={h.id} card={h} best={best?.shop.id === h.fact.shop.id} />
             ))}
             {callCards.map((c) => (
-              <CallRow
-                key={c.id}
-                call={c}
-                best={best?.shop.id === c.shop.id}
-                anchorFrom={c.anchor ? nameOf(c.anchor.from) : undefined}
-              />
+              <CallRow key={c.id} call={c} best={best?.shop.id === c.shop.id} />
             ))}
           </ul>
         </>
