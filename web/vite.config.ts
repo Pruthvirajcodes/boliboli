@@ -35,7 +35,7 @@ export default defineConfig({
       manifest: {
         name: "boliboli",
         short_name: "boliboli",
-        description: "Say it once. We call every shop.",
+        description: "Say what you need out loud, and skip calling ten local shops yourself.",
         theme_color: "#FFFFFF",
         background_color: "#FFFFFF",
         display: "standalone",

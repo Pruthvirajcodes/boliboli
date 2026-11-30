@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Route, Switch } from "wouter";
 import { Ambient } from "./components/Ambient";
 import { DotGrid } from "./components/DotGrid";
+import { KeysDialog } from "./components/KeysDialog";
 import { PastCalls } from "./components/PastCalls";
 import { Home } from "./pages/Home";
 import { Thread } from "./pages/Thread";
@@ -30,6 +31,7 @@ export default function App() {
         </Switch>
       </div>
       <PastCalls open={menu} onClose={() => setMenu(false)} />
+      <KeysDialog />
     </>
   );
 }

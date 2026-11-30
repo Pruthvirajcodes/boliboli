@@ -101,23 +101,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/sim/reset": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Sim Reset */
-        post: operations["sim_reset_api_sim_reset_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -330,8 +313,11 @@ export interface components {
         Health: {
             /** Ok */
             ok: boolean;
-            /** Mode */
-            mode: string;
+            /**
+             * Ready
+             * @default false
+             */
+            ready: boolean;
             /** Missing Keys */
             missing_keys: string[];
             /**
@@ -339,11 +325,6 @@ export interface components {
              * @default false
              */
             transcribe: boolean;
-            /**
-             * Simulated
-             * @default true
-             */
-            simulated: boolean;
             /**
              * Discovery
              * @default false
@@ -457,10 +438,10 @@ export interface components {
             language: "kn" | "hi" | "ta" | "te" | "ml" | "mr" | "bn" | "gu" | "pa" | "od" | "en";
             /**
              * Source
-             * @default sim
+             * @default test
              * @enum {string}
              */
-            source: "sim" | "test" | "maps";
+            source: "test" | "maps";
             /** Rating */
             rating?: number | null;
             /** Address */
@@ -672,26 +653,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": (components["schemas"]["UserSaid"] | components["schemas"]["Understood"] | components["schemas"]["MasterSaid"] | components["schemas"]["RoundStarted"] | components["schemas"]["CallStarted"] | components["schemas"]["CallConnected"] | components["schemas"]["CallLine"] | components["schemas"]["CallEnded"] | components["schemas"]["CallSummarised"] | components["schemas"]["CachedResult"] | components["schemas"]["Answer"] | components["schemas"]["TurnDone"])[];
-                };
-            };
-        };
-    };
-    sim_reset_api_sim_reset_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Health"];
                 };
             };
         };

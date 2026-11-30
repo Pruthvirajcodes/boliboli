@@ -1,43 +1,21 @@
-import { History, Languages, Plus, RotateCcw } from "lucide-react";
-import { useEffect, useState } from "react";
-import { Link, useLocation } from "wouter";
-import { api } from "../lib/api";
-import type { Health } from "../lib/types";
+import { History, Languages, Plus } from "lucide-react";
+import { Link } from "wouter";
 
 /**
  * The brand on the left. On a thread: "New chat" and the English/Original switch for
- * transcripts. Always: the SIM pill (tap to reset the demo) and past chats.
+ * transcripts. Always: past chats.
  */
 export function TopBar({
   thread,
 }: {
   thread?: { original: boolean; onOriginal: (on: boolean) => void };
 }) {
-  const [health, setHealth] = useState<Health | null>(null);
-  const [, navigate] = useLocation();
-
-  useEffect(() => {
-    api.health().then(setHealth, () => setHealth(null));
-  }, []);
-
   return (
     <header className="flex h-14 items-center justify-between gap-2">
       <Link href="/" className="text-[17px] font-semibold tracking-[-0.03em]" aria-label="boliboli">
         boli<span className="text-brand">boli</span>
       </Link>
       <div className="flex items-center gap-1">
-        {health?.simulated && (
-          <button
-            type="button"
-            onClick={() => api.resetSim().then(() => navigate("/"))}
-            className="inline-flex h-8 items-center gap-1.5 rounded-[10px] px-2 font-mono text-[11px] text-ink-soft hover:bg-paper"
-            title="SIM mode: scripted shops, no keys or phone credits. Tap to reset the demo."
-          >
-            <span className="size-1.5 rounded-full bg-brand" aria-hidden />
-            SIM
-            <RotateCcw size={11} strokeWidth={2.5} />
-          </button>
-        )}
         {thread && (
           <>
             <button

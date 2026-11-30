@@ -207,24 +207,6 @@
      }
     }
    }
-  },
-  "/api/sim/reset": {
-   "post": {
-    "summary": "Sim Reset",
-    "operationId": "sim_reset_api_sim_reset_post",
-    "responses": {
-     "200": {
-      "description": "Successful Response",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/Health"
-        }
-       }
-      }
-     }
-    }
-   }
   }
  },
  "components": {
@@ -731,9 +713,10 @@
       "type": "boolean",
       "title": "Ok"
      },
-     "mode": {
-      "type": "string",
-      "title": "Mode"
+     "ready": {
+      "type": "boolean",
+      "title": "Ready",
+      "default": false
      },
      "missing_keys": {
       "items": {
@@ -746,11 +729,6 @@
       "type": "boolean",
       "title": "Transcribe",
       "default": false
-     },
-     "simulated": {
-      "type": "boolean",
-      "title": "Simulated",
-      "default": true
      },
      "discovery": {
       "type": "boolean",
@@ -766,7 +744,6 @@
     "type": "object",
     "required": [
      "ok",
-     "mode",
      "missing_keys"
     ],
     "title": "Health"
@@ -984,12 +961,11 @@
      "source": {
       "type": "string",
       "enum": [
-       "sim",
        "test",
        "maps"
       ],
       "title": "Source",
-      "default": "sim"
+      "default": "test"
      },
      "rating": {
       "anyOf": [

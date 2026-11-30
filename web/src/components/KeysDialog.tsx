@@ -1,6 +1,8 @@
 import { X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
+import { useLocation } from "wouter";
+import { api } from "../lib/api";
 
 const KEY = "boliboli:keys-dismissed";
 const REAL = "https://pruthvii.com/wispr-scaler-hackathon";
@@ -13,12 +15,30 @@ function dismissedBefore() {
   }
 }
 
-/** Says, once per browser, that this copy has no keys so its calls are simulated. */
-export function KeysDialog({ simulated }: { simulated: boolean }) {
+/**
+ * Says that this copy has no API keys and where the live product is. It opens by
+ * itself on the home screen, once per browser, and again whenever a request is
+ * refused for missing keys (the "boliboli:keys" event).
+ */
+export function KeysDialog() {
+  const [location] = useLocation();
+  const [missing, setMissing] = useState(false);
   const [dismissed, setDismissed] = useState(dismissedBefore);
-  const open = simulated && !dismissed;
+  const [asked, setAsked] = useState(false); // a request was just refused
+  const open = asked || (missing && !dismissed && location === "/");
+
+  useEffect(() => {
+    api.health().then(
+      (h) => setMissing(!h.ready),
+      () => setMissing(false), // no API at all is a different problem, said elsewhere
+    );
+    const reopen = () => setAsked(true);
+    addEventListener("boliboli:keys", reopen);
+    return () => removeEventListener("boliboli:keys", reopen);
+  }, []);
 
   const close = () => {
+    setAsked(false);
     setDismissed(true);
     try {
       localStorage.setItem(KEY, "1");
@@ -63,12 +83,11 @@ export function KeysDialog({ simulated }: { simulated: boolean }) {
             >
               <X size={18} />
             </button>
-            <p className="font-mono text-xs text-ink-faint">SIM mode</p>
-            <h2 id="keys-title" className="mt-1 text-[15px] leading-snug font-semibold">
-              API keys aren't set up here, so calls are simulated.
+            <h2 id="keys-title" className="text-[15px] leading-snug font-semibold">
+              API keys aren't set up here.
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-ink-soft">
-              To try the real product, head over to{" "}
+              To try the live product, head over to{" "}
               <a
                 href={REAL}
                 target="_blank"

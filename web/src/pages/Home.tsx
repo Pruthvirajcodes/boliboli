@@ -3,10 +3,9 @@ import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { AskAnything } from "../components/AskAnything";
-import { KeysDialog } from "../components/KeysDialog";
 import { MicButton } from "../components/MicButton";
 import { TopBar } from "../components/TopBar";
-import { api } from "../lib/api";
+import { api, KEYS_NOT_SET, keysMissing } from "../lib/api";
 import { pulseFrom, setActive } from "../lib/pulse";
 import { useSpeech } from "../lib/speech";
 
@@ -25,15 +24,11 @@ export function Home() {
   const [error, setError] = useState<string | null>(null);
   const [example, setExample] = useState(0);
   const [server, setServer] = useState(false); // the API can transcribe (Sarvam)
-  const [simulated, setSimulated] = useState(false);
   const timers = useRef<number[]>([]);
 
   useEffect(() => {
     api.health().then(
-      (h) => {
-        setServer(h.transcribe ?? false);
-        setSimulated(h.simulated ?? false);
-      },
+      (h) => setServer(h.transcribe ?? false),
       () => setServer(false),
     );
   }, []);
@@ -94,8 +89,12 @@ export function Home() {
       try {
         const { thread_id } = await api.createThread(request);
         navigate(`/t/${thread_id}`);
-      } catch {
-        setError("Couldn't reach boliboli. Check the API is running, then try again.");
+      } catch (e) {
+        setError(
+          keysMissing(e)
+            ? KEYS_NOT_SET
+            : "Couldn't reach boliboli. Check the API is running, then try again.",
+        );
         setRequest(null);
       }
     }, CANCEL_WINDOW_MS);
@@ -254,7 +253,6 @@ export function Home() {
           </motion.form>
         )}
       </AnimatePresence>
-      <KeysDialog simulated={simulated} />
     </div>
   );
 }

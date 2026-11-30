@@ -1,6 +1,7 @@
 import type { Health, ThreadEvent } from "./types";
 
-/** A request the server refused, with its HTTP status (409: a turn is still running). */
+/** A request the server refused, with its HTTP status (409: a turn is still running;
+ * 503: the API has no keys, so it can't phone anyone). */
 export class ApiError extends Error {
   status: number;
   constructor(path: string, status: number) {
@@ -26,7 +27,6 @@ export const api = {
   /** Says something more in a conversation: an answer, a follow-up, "try other shops". */
   postMessage: (threadId: string, text: string) =>
     json<{ ok: boolean }>(`/api/threads/${threadId}/messages`, { text }),
-  resetSim: () => json<Health>("/api/sim/reset", {}),
   /** A recorded request, as WAV, to text in whatever language was spoken. */
   transcribe: async (wav: Blob) => {
     const res = await fetch("/api/transcribe", {
@@ -38,6 +38,16 @@ export const api = {
     return res.json() as Promise<{ text: string; language: string | null }>;
   },
 };
+
+/** What to say when the API answers 503: it has no keys. */
+export const KEYS_NOT_SET = "API keys aren't set up here, so boliboli can't call shops.";
+
+/** True for the API's "API keys not set" refusal. Re-opens the keys dialog. */
+export function keysMissing(e: unknown) {
+  if (!(e instanceof ApiError) || e.status !== 503) return false;
+  dispatchEvent(new Event("boliboli:keys"));
+  return true;
+}
 
 /**
  * Streams a thread: everything so far, then whatever happens next. The socket stays
