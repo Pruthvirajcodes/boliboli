@@ -131,6 +131,46 @@
     }
    }
   },
+  "/api/threads/{thread_id}/stop": {
+   "post": {
+    "summary": "Stop Turn",
+    "description": "Stops the turn in progress: its calls are hung up, nothing more is dialled.",
+    "operationId": "stop_turn_api_threads__thread_id__stop_post",
+    "parameters": [
+     {
+      "name": "thread_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Thread Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Posted"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/threads/schema": {
    "get": {
     "summary": "Thread Event Schema",
