@@ -1,11 +1,3 @@
-<p align="center">
-  <img src="assets/icon.png" alt="BoliBoli icon" width="120" />
-</p>
-
-<p align="center">
-  <img src="assets/banner.png" alt="boliboli: Say it once. We call every shop. One request fans out to calls in Kannada, Hindi and Tamil, and the Tamil shop drops from ₹13,000 to ₹12,500." width="100%" />
-</p>
-
 <h1 align="center">Prices from shops that only answer the phone.</h1>
 
 <p align="center">
@@ -18,11 +10,15 @@
   <a href="https://hackos.scaler.com/wispr/">
     <img src="https://img.shields.io/badge/Hackathon-India%20Runs%20on%20Voice%20(Round%202)-2563EB" alt="Scaler x Wispr Flow India Runs on Voice Round 2" />
   </a>
-  <img src="https://img.shields.io/badge/Status-Early%20Development-D97706" alt="Status: Early Development" />
+  <img src="https://img.shields.io/badge/Status-SIM%20mode%20works-D97706" alt="Status: SIM mode works" />
   <img src="https://img.shields.io/badge/Frontend-React%20%2B%20TypeScript-0284C7" alt="Frontend: React and TypeScript" />
   <img src="https://img.shields.io/badge/Voice%20Workers-Python%20%2B%20Pipecat-3776AB" alt="Voice Workers: Python and Pipecat" />
   <img src="https://img.shields.io/badge/Speech-Wispr%20Flow%20%2B%20Sarvam-4B5563" alt="Speech: Wispr Flow and Sarvam" />
-  <img src="https://img.shields.io/badge/Data-Supabase-16A34A" alt="Data: Supabase" />
+  <img src="https://img.shields.io/badge/Build-Vite%2B%20%2B%20bun-16A34A" alt="Build: Vite+ and bun" />
+</p>
+
+<p align="center">
+  <img src="assets/banner.png" alt="boliboli: Say it once. We call every shop. One request fans out to calls in Kannada, Hindi and Tamil, and the Tamil shop drops from ₹13,000 to ₹12,500." width="100%" />
 </p>
 
 ## About
@@ -31,7 +27,7 @@ Most local shops in India do not list prices or availability online. For PG rent
 
 Shops only answer the phone, so BoliBoli is planned to phone them for you.
 
-> **Status:** Early development (foundations only). This repository currently holds the product design and planned architecture; application code is not implemented yet.
+> **Status:** SIM mode works end to end with no keys. Live phone calls are next.
 
 ## How it works
 
@@ -51,7 +47,7 @@ flowchart TD
     App["Mobile Web App (React + Wispr Flow)"]
     Coord["API and Call Coordinator (Python + Pipecat)"]
     Places["Google Places API (Shop Numbers)"]
-    Supa["Supabase (Postgres, Storage, Realtime)"]
+    Supa["Public index (SQLite in SIM, Postgres live) + clips"]
 
     subgraph Workers["Parallel Pipecat Call Workers (up to 5)"]
         W1["Call Worker 1"]
@@ -66,7 +62,7 @@ flowchart TD
 
     App -- "Spoken request and live follow-ups" --> Coord
     Coord -- "Check fresh index and store clips" --> Supa
-    Supa -- "Live call cards and audio clips" --> App
+    Coord -- "Live call cards over WebSocket" --> App
     Coord -- "Fetch shop numbers" --> Places
     Coord -- "Dispatch calls and share lowest quote" --> Workers
     Workers -- "8 kHz telephony STT and vendor TTS" --> Sarvam
@@ -75,7 +71,7 @@ flowchart TD
     Tel -- "Outbound phone calls" --> Shops
 ```
 
-## Planned features
+## Features
 
 - **Zero-call public index:** Checks recent answers first using category fresh windows (7 days for PG rent, 60 minutes for medicine stock and lab slots).
 - **Parallel multilingual agents:** Dials up to 5 shops at once in Kannada, Hindi, Tamil, and Indian English.
@@ -93,59 +89,76 @@ Real phone calls with noisy lines and rapid Indian speech require explicit guard
 - **Deferred callbacks:** When a vendor says *"call after 15 min"*, the system schedules a callback instead of redialing immediately.
 - **24-hour deduplication:** Phone numbers already asked the same question within the last 24 hours are skipped.
 
-## Planned tech stack
+## Tech stack
 
 | Layer | Tool | Why |
 |---|---|---|
-| Frontend | React + Tailwind (Vite, TypeScript, bun) | Single mobile-first screen for voice input, intent chips, and live call cards |
-| User speech | Wispr Flow API (Sarvam fallback) | Transcribes Hinglish/English requests behind a `transcribe()` interface while Wispr API access is gated |
-| Call worker & coordinator | Python + Pipecat (uv) | Runs parallel call workers and the cross-call coordinator in one process |
-| Telephony | Twilio Media Streams; Exotel, Plivo, or Vobiz later | Twilio handles demo media streams; Indian providers are the path to Indian caller IDs |
-| Vendor speech-to-text | Sarvam Saaras v4 | Real-time 8 kHz telephony speech recognition for Indian languages |
-| Agent voice (TTS) | Sarvam Bulbul | Speaks to vendors in Kannada, Hindi, Tamil, and Indian English |
-| LLM | Fast swappable LLM | Kept provider-agnostic with replies constrained under 15 words for phone latency |
-| Shop lookup | Google Places API (New) | Supplies local shop phone numbers for a query and location |
-| Data & realtime | Supabase | Postgres for structured facts, Storage for 5-second clips, and Realtime for live call cards |
+| App | React 19, TypeScript 7, Vite 8 via [Vite+](https://viteplus.dev), bun | One mobile-first screen; `vp check` formats, lints and type-checks in one pass |
+| Install | `vite-plugin-pwa` | Installs to the home screen and opens instantly; clips are cached after first play |
+| UI | Tailwind v4, Motion, Lucide | Call cards animate in, prices visibly drop when an anchor works |
+| Live state | [TanStack DB](https://tanstack.com/db) | Every streamed event updates call cards through live queries |
+| API and calls | Python 3.13, FastAPI, uv | Holds the coordinator and every call in one process, so anchors reach the next turn |
+| Contract | Pydantic → OpenAPI → `openapi-typescript` | The web app's types are generated from the API models, so they cannot drift |
+| User speech | Browser speech recognition now, Wispr Flow API in live mode | Voice works with no keys; Wispr's API is gated |
+| Phone calls (live) | Pipecat with Twilio Media Streams; Exotel, Plivo or Vobiz for Indian caller IDs | |
+| Vendor speech (live) | Sarvam Saaras v4 (8 kHz) and Bulbul | Hears and speaks Kannada, Hindi, Tamil and Indian English on phone lines |
+| Index | SQLite in SIM mode, Postgres in live mode | Facts with freshness windows and a 24-hour no-repeat rule |
+| Serving | Caddy | One port for the app, API, live events and clips |
 
 ## SIM mode
 
-The first implementation milestone is **SIM mode**: a local simulation powered by scripted vendor replies. It is planned to run the entire UI, coordinator, cross-call price anchoring, and call cards through `docker compose up` without API keys or phone credits. Live telephony calls come after SIM mode works end to end.
+SIM mode runs the real flow against scripted shops, with no keys and no phone credits. The coordinator, anchoring, fresh-index lookups, 24-hour skip and clip saving are all real; only the vendors are scripted. Their clips were recorded offline with macOS Kannada, Hindi and Tamil voices (`api/scripts/make_sim_clips.sh`).
 
-## Getting started (coming soon)
+One search gives an instant answer from the index, three live calls, and one switched-off shop. Comfort Stay drops from ₹13,500 to ₹12,500 when the agent tells it a nearby PG quoted ₹13,000. Ask again and every answer comes from the index with zero calls. Tap **SIM mode** in the header to reset the demo.
 
-> No runnable application code is committed yet. The setup below describes the planned local workflow.
+## Getting started
 
 ```bash
 git clone https://github.com/Pruthvirajcodes/boliboli.git
 cd boliboli
-cp .env.example .env
 docker compose up
 ```
 
-SIM mode will run without credentials. Live calling will use the following planned environment variables in `.env`:
+Open http://localhost:8080. No `.env` is needed for SIM mode. Copy `.env.example` to `.env` to add live-mode keys.
 
-| Variable | Purpose |
+### Develop without Docker
+
+```bash
+# API on :8000
+cd api && uv sync && uv run uvicorn boliboli.main:app --reload
+
+# App on :5173 (proxies /api, /ws and /clips to :8000)
+cd web && bun install && bun run dev
+```
+
+| Task | Command |
 |---|---|
-| `WISPR_API_KEY` | User speech transcription via Wispr Flow API |
-| `SARVAM_API_KEY` | Vendor STT (Saaras v4), agent TTS (Bulbul), and fallback user STT |
-| `TWILIO_ACCOUNT_SID` | Twilio account identifier for Media Streams demo calls |
-| `TWILIO_AUTH_TOKEN` | Twilio authentication token |
-| `GOOGLE_PLACES_API_KEY` | Shop discovery and phone number lookup |
-| `SUPABASE_URL` | Supabase project URL (Postgres, Storage, Realtime) |
-| `SUPABASE_ANON_KEY` | Supabase public client key |
-| `LLM_API_KEY` | API key for the configured fast LLM provider |
+| Check the app (format, lint, types) | `cd web && bunx vp check` |
+| Check the API | `cd api && uv run ruff check src && uv run ruff format src` |
+| Regenerate types after changing `api/src/boliboli/models.py` | `./scripts/gen-types.sh` |
+
+```text
+boliboli/
+├─ compose.yaml        web (Caddy + PWA) on :8080, api on the internal network
+├─ api/                FastAPI, coordinator, SIM vendors, index, clips
+│  └─ src/boliboli/    models.py is the shared contract
+├─ web/                React PWA
+│  └─ src/lib/         api.gen.ts (generated), TanStack DB store, speech
+└─ scripts/            type generation
+```
 
 ## Roadmap
 
-- [ ] Mobile-first React app with voice input, editable intent chips, and 3-second cancel timer
-- [ ] SIM mode with scripted vendor replies running via `docker compose up` (no keys or phone credits)
-- [ ] Supabase schema for the public index, fresh windows, and 5-second audio clip storage
-- [ ] Python + Pipecat parallel call workers and cross-call price coordinator
-- [ ] Live call cards with language badge, English transcript, anchor tag, total cost breakdown, clip playback, live follow-up, and WhatsApp share
-- [ ] Live outbound calls to consenting test numbers using Twilio Media Streams, Sarvam Saaras v4, and Sarvam Bulbul
-- [ ] Telephony edge-case handling (backchannels, number read-back, callbacks, 24-hour cooldown)
-- [ ] End-to-end demo milestone: one spoken request returns one zero-call answer and three live calls, an anchor lowers a quote, and every saved fact includes a playable clip
-- [ ] Indian caller ID support via Exotel, Plivo, or Vobiz
+- [x] Mobile-first PWA with voice input, editable intent chips and a 3-second cancel
+- [x] SIM mode with scripted vendors, runnable with `docker compose up` and no keys
+- [x] Coordinator that anchors calls with the best quote heard elsewhere
+- [x] Public index with freshness windows, 24-hour skip, and a clip for every saved fact
+- [x] Call cards with language badge, transcript, anchor tag, cost breakdown, clip and WhatsApp share
+- [ ] Wispr Flow for the user's speech, and spoken follow-ups into a live call
+- [ ] Live calls to consenting test numbers with Pipecat, Twilio, Sarvam Saaras v4 and Bulbul
+- [ ] Live edge cases: backchannels, number read-back from speech, callbacks, numbers shared mid-call
+- [ ] Google Places lookup for real shop numbers
+- [ ] Indian caller IDs via Exotel, Plivo or Vobiz
 
 ## Responsible calling
 

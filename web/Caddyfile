@@ -1,0 +1,13 @@
+# One port for everything: the PWA, plus the API, live events and clips behind it.
+:8080 {
+	encode zstd gzip
+	@api path /api/* /ws/* /clips/* /docs /openapi.json
+	handle @api {
+		reverse_proxy {$API_UPSTREAM:api:8000}
+	}
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

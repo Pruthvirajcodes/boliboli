@@ -1,0 +1,684 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "BoliBoli API",
+  "version": "0.1.0"
+ },
+ "paths": {
+  "/api/health": {
+   "get": {
+    "summary": "Health",
+    "operationId": "health_api_health_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Health"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/intent": {
+   "post": {
+    "summary": "Intent",
+    "operationId": "intent_api_intent_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/IntentRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Intent"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/searches": {
+   "post": {
+    "summary": "Create Search",
+    "operationId": "create_search_api_searches_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SearchRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SearchCreated"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/events/schema": {
+   "get": {
+    "summary": "Event Schema",
+    "description": "Never called by the app. Exposes the live event types in OpenAPI for codegen.",
+    "operationId": "event_schema_api_events_schema_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "oneOf": [
+           {
+            "$ref": "#/components/schemas/IndexHit"
+           },
+           {
+            "$ref": "#/components/schemas/CallStarted"
+           },
+           {
+            "$ref": "#/components/schemas/CallLine"
+           },
+           {
+            "$ref": "#/components/schemas/QuoteHeard"
+           },
+           {
+            "$ref": "#/components/schemas/AnchorUsed"
+           },
+           {
+            "$ref": "#/components/schemas/CallEnded"
+           },
+           {
+            "$ref": "#/components/schemas/SearchDone"
+           }
+          ],
+          "discriminator": {
+           "propertyName": "type",
+           "mapping": {
+            "index_hit": "#/components/schemas/IndexHit",
+            "call_started": "#/components/schemas/CallStarted",
+            "line": "#/components/schemas/CallLine",
+            "quote": "#/components/schemas/QuoteHeard",
+            "anchor": "#/components/schemas/AnchorUsed",
+            "call_ended": "#/components/schemas/CallEnded",
+            "done": "#/components/schemas/SearchDone"
+           }
+          }
+         },
+         "type": "array",
+         "title": "Response Event Schema Api Events Schema Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/sim/reset": {
+   "post": {
+    "summary": "Sim Reset",
+    "operationId": "sim_reset_api_sim_reset_post",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Health"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "schemas": {
+   "AnchorUsed": {
+    "properties": {
+     "type": {
+      "type": "string",
+      "const": "anchor",
+      "title": "Type",
+      "default": "anchor"
+     },
+     "call_id": {
+      "type": "string",
+      "title": "Call Id"
+     },
+     "anchor": {
+      "type": "integer",
+      "title": "Anchor"
+     },
+     "ask": {
+      "type": "integer",
+      "title": "Ask"
+     },
+     "source_call_id": {
+      "type": "string",
+      "title": "Source Call Id"
+     }
+    },
+    "type": "object",
+    "required": [
+     "call_id",
+     "anchor",
+     "ask",
+     "source_call_id"
+    ],
+    "title": "AnchorUsed"
+   },
+   "CallEnded": {
+    "properties": {
+     "type": {
+      "type": "string",
+      "const": "call_ended",
+      "title": "Type",
+      "default": "call_ended"
+     },
+     "call_id": {
+      "type": "string",
+      "title": "Call Id"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "dialing",
+       "live",
+       "done",
+       "busy",
+       "switched_off",
+       "callback"
+      ],
+      "title": "Status"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     }
+    },
+    "type": "object",
+    "required": [
+     "call_id",
+     "status"
+    ],
+    "title": "CallEnded"
+   },
+   "CallLine": {
+    "properties": {
+     "type": {
+      "type": "string",
+      "const": "line",
+      "title": "Type",
+      "default": "line"
+     },
+     "call_id": {
+      "type": "string",
+      "title": "Call Id"
+     },
+     "speaker": {
+      "type": "string",
+      "enum": [
+       "agent",
+       "vendor"
+      ],
+      "title": "Speaker"
+     },
+     "said": {
+      "type": "string",
+      "title": "Said"
+     },
+     "said_en": {
+      "type": "string",
+      "title": "Said En"
+     }
+    },
+    "type": "object",
+    "required": [
+     "call_id",
+     "speaker",
+     "said",
+     "said_en"
+    ],
+    "title": "CallLine"
+   },
+   "CallStarted": {
+    "properties": {
+     "type": {
+      "type": "string",
+      "const": "call_started",
+      "title": "Type",
+      "default": "call_started"
+     },
+     "call_id": {
+      "type": "string",
+      "title": "Call Id"
+     },
+     "shop": {
+      "$ref": "#/components/schemas/Shop"
+     }
+    },
+    "type": "object",
+    "required": [
+     "call_id",
+     "shop"
+    ],
+    "title": "CallStarted"
+   },
+   "Cost": {
+    "properties": {
+     "label": {
+      "type": "string",
+      "title": "Label"
+     },
+     "amount": {
+      "type": "integer",
+      "title": "Amount"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     }
+    },
+    "type": "object",
+    "required": [
+     "label",
+     "amount"
+    ],
+    "title": "Cost"
+   },
+   "Fact": {
+    "properties": {
+     "shop": {
+      "$ref": "#/components/schemas/Shop"
+     },
+     "category": {
+      "type": "string",
+      "enum": [
+       "pg",
+       "medicine",
+       "lab"
+      ],
+      "title": "Category"
+     },
+     "amount": {
+      "type": "integer",
+      "title": "Amount"
+     },
+     "costs": {
+      "items": {
+       "$ref": "#/components/schemas/Cost"
+      },
+      "type": "array",
+      "title": "Costs",
+      "default": []
+     },
+     "clip_url": {
+      "type": "string",
+      "title": "Clip Url"
+     },
+     "said": {
+      "type": "string",
+      "title": "Said"
+     },
+     "said_en": {
+      "type": "string",
+      "title": "Said En"
+     },
+     "verified_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Verified At"
+     }
+    },
+    "type": "object",
+    "required": [
+     "shop",
+     "category",
+     "amount",
+     "clip_url",
+     "said",
+     "said_en",
+     "verified_at"
+    ],
+    "title": "Fact",
+    "description": "A price, stock or slot a vendor said out loud, with the clip as proof."
+   },
+   "HTTPValidationError": {
+    "properties": {
+     "detail": {
+      "items": {
+       "$ref": "#/components/schemas/ValidationError"
+      },
+      "type": "array",
+      "title": "Detail"
+     }
+    },
+    "type": "object",
+    "title": "HTTPValidationError"
+   },
+   "Health": {
+    "properties": {
+     "ok": {
+      "type": "boolean",
+      "title": "Ok"
+     },
+     "mode": {
+      "type": "string",
+      "title": "Mode"
+     },
+     "missing_keys": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Missing Keys"
+     }
+    },
+    "type": "object",
+    "required": [
+     "ok",
+     "mode",
+     "missing_keys"
+    ],
+    "title": "Health"
+   },
+   "IndexHit": {
+    "properties": {
+     "type": {
+      "type": "string",
+      "const": "index_hit",
+      "title": "Type",
+      "default": "index_hit"
+     },
+     "fact": {
+      "$ref": "#/components/schemas/Fact"
+     }
+    },
+    "type": "object",
+    "required": [
+     "fact"
+    ],
+    "title": "IndexHit"
+   },
+   "Intent": {
+    "properties": {
+     "text": {
+      "type": "string",
+      "title": "Text"
+     },
+     "category": {
+      "type": "string",
+      "enum": [
+       "pg",
+       "medicine",
+       "lab"
+      ],
+      "title": "Category"
+     },
+     "area": {
+      "type": "string",
+      "title": "Area"
+     },
+     "budget": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Budget"
+     },
+     "needs": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Needs",
+      "default": []
+     }
+    },
+    "type": "object",
+    "required": [
+     "text",
+     "category",
+     "area"
+    ],
+    "title": "Intent"
+   },
+   "IntentRequest": {
+    "properties": {
+     "text": {
+      "type": "string",
+      "title": "Text"
+     }
+    },
+    "type": "object",
+    "required": [
+     "text"
+    ],
+    "title": "IntentRequest"
+   },
+   "QuoteHeard": {
+    "properties": {
+     "type": {
+      "type": "string",
+      "const": "quote",
+      "title": "Type",
+      "default": "quote"
+     },
+     "call_id": {
+      "type": "string",
+      "title": "Call Id"
+     },
+     "fact": {
+      "$ref": "#/components/schemas/Fact"
+     },
+     "previous": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Previous"
+     }
+    },
+    "type": "object",
+    "required": [
+     "call_id",
+     "fact"
+    ],
+    "title": "QuoteHeard"
+   },
+   "SearchCreated": {
+    "properties": {
+     "search_id": {
+      "type": "string",
+      "title": "Search Id"
+     }
+    },
+    "type": "object",
+    "required": [
+     "search_id"
+    ],
+    "title": "SearchCreated"
+   },
+   "SearchDone": {
+    "properties": {
+     "type": {
+      "type": "string",
+      "const": "done",
+      "title": "Type",
+      "default": "done"
+     },
+     "best_call_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Best Call Id"
+     }
+    },
+    "type": "object",
+    "title": "SearchDone"
+   },
+   "SearchRequest": {
+    "properties": {
+     "intent": {
+      "$ref": "#/components/schemas/Intent"
+     }
+    },
+    "type": "object",
+    "required": [
+     "intent"
+    ],
+    "title": "SearchRequest"
+   },
+   "Shop": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "phone": {
+      "type": "string",
+      "title": "Phone"
+     },
+     "area": {
+      "type": "string",
+      "title": "Area"
+     },
+     "language": {
+      "type": "string",
+      "enum": [
+       "kn",
+       "hi",
+       "ta",
+       "en"
+      ],
+      "title": "Language"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "phone",
+     "area",
+     "language"
+    ],
+    "title": "Shop"
+   },
+   "ValidationError": {
+    "properties": {
+     "loc": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "integer"
+        }
+       ]
+      },
+      "type": "array",
+      "title": "Location"
+     },
+     "msg": {
+      "type": "string",
+      "title": "Message"
+     },
+     "type": {
+      "type": "string",
+      "title": "Error Type"
+     },
+     "input": {
+      "title": "Input"
+     },
+     "ctx": {
+      "type": "object",
+      "title": "Context"
+     }
+    },
+    "type": "object",
+    "required": [
+     "loc",
+     "msg",
+     "type"
+    ],
+    "title": "ValidationError"
+   }
+  }
+ }
+}

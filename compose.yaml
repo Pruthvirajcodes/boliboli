@@ -1,0 +1,16 @@
+# docker compose up  ->  http://localhost:8080 (SIM mode, no keys needed)
+services:
+  api:
+    build: ./api
+    env_file:
+      - path: .env
+        required: false
+    restart: unless-stopped
+
+  web:
+    build: ./web
+    ports:
+      - "8080:8080"
+    depends_on:
+      - api
+    restart: unless-stopped

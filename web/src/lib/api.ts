@@ -1,0 +1,26 @@
+import type { Health, Intent, LiveEvent } from "./types";
+
+async function json<T>(path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`${path} failed with ${res.status}`);
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  health: () => json<Health>("/api/health"),
+  intent: (text: string) => json<Intent>("/api/intent", { text }),
+  search: (intent: Intent) => json<{ search_id: string }>("/api/searches", { intent }),
+  resetSim: () => json<Health>("/api/sim/reset", {}),
+};
+
+/** Streams a search's live events. Returns a function that closes the socket. */
+export function streamSearch(searchId: string, onEvent: (event: LiveEvent) => void) {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  const ws = new WebSocket(`${proto}://${location.host}/ws/searches/${searchId}`);
+  ws.onmessage = (msg) => onEvent(JSON.parse(msg.data as string) as LiveEvent);
+  return () => ws.close();
+}
