@@ -1,0 +1,133 @@
+"""What to fall back on when a request fits nothing more specific."""
+
+from . import WHEN, A, Scenario
+
+SCENARIOS: tuple[Scenario, ...] = (
+    Scenario(
+        "general-price",
+        "general",
+        "The price of a thing at local shops",
+        words=(
+            "~price",
+            "~cost",
+            "~rate",
+            "~how much",
+            "~kitna",
+            "~kitne",
+            "~daam",
+            "~bhav",
+            "~quote",
+        ),
+        call="shop",
+        ask=(
+            A(
+                "Which exact item, brand or model, and how many?",
+                r"\b\d+\s*(pieces?|pcs|nos|units?|kg|g|l|ml|inch|gb)\b",
+            ),
+        ),
+        shop=("Which brand or model?", "How many?"),
+        budget="if_asked",
+        price="negotiable",
+        done="In stock or not, and the price with its unit (per piece, per kg, per set).",
+        avoid="A price without its unit is useless. If the shop names a different "
+        "brand or size, say so in the answer.",
+        reuse=72,
+    ),
+    Scenario(
+        "general-stock",
+        "general",
+        "Whether a shop has something right now",
+        words=(
+            "~available",
+            "~availability",
+            "~in stock",
+            "~stock",
+            "~do you have",
+            "~milega",
+            "~milta",
+            "~hai kya",
+            "~where can i get",
+            "~where to buy",
+        ),
+        call="shop",
+        ask=(
+            A(
+                "Which exact item, and any brand or size that matters?",
+                r"\b(size|brand|model|colou?r|\d+\s*(kg|g|l|ml|inch|gb|mm))\b",
+            ),
+        ),
+        shop=("Which brand?", "Which size?", "How many?"),
+        budget="never",
+        price="fixed",
+        done="Yes or no; if yes, the price and how late they are open; if no, when it will come.",
+        avoid="'We have something similar' is a no for the exact item: report it as "
+        "a no, plus what they offered.",
+        reuse=24,
+    ),
+    Scenario(
+        "general-service",
+        "general",
+        "Someone to come and do a job",
+        words=(
+            "~service",
+            "~repair",
+            "~fix",
+            "~mechanic",
+            "~technician",
+            "~someone to",
+            "~need a",
+            "~chahiye",
+            "~theek",
+            "~install",
+            "~worker",
+            "~labour",
+        ),
+        call="repair service",
+        ask=(
+            A(
+                "What exactly needs doing?",
+                r"\b(not working|broken|install\w*|repair\w*|clean\w*|service|leak\w*|replace\w*|fit\w*)\b",
+            ),
+            A("When should they come?", WHEN),
+        ),
+        shop=("What is the problem?", "Which area?", "When?"),
+        budget="if_asked",
+        price="inspection",
+        done="Whether they do this job, the visit charge, a rough price or range, and when they can come.",
+        avoid="Most will only give a range before seeing it: that is a full answer.",
+        reuse=48,
+    ),
+    Scenario(
+        "general-booking",
+        "general",
+        "A slot, seat or appointment somewhere",
+        words=(
+            "~book",
+            "~booking",
+            "~slot",
+            "~appointment",
+            "~reserve",
+            "~timing",
+            "~timings",
+            "~open",
+            "~closed",
+            "~kab",
+            "~schedule",
+        ),
+        call="shop",
+        ask=(
+            A("Which day and time?", WHEN),
+            A(
+                "What name should the booking be under?",
+                r"\b(name is|my name|under the name|for mr|for ms|for mrs)\b",
+            ),
+        ),
+        shop=("What time?", "Name?", "Phone number?", "How many people?"),
+        budget="never",
+        price="fixed",
+        done="Whether that slot is free (or the nearest free ones), any charge, and whether it is held.",
+        avoid="Don't book under a made-up name. Without the customer's name, bring "
+        "back the free slots and let them confirm.",
+        reuse=6,
+    ),
+)
