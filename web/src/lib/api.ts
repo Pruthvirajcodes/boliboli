@@ -32,12 +32,19 @@ export function streamSearch(
   searchId: string,
   onEvent: (event: LiveEvent) => void,
   onNotFound?: () => void,
+  onDropped?: () => void,
 ) {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   const ws = new WebSocket(`${proto}://${location.host}/ws/searches/${searchId}`);
-  ws.onmessage = (msg) => onEvent(JSON.parse(msg.data as string) as LiveEvent);
+  let finished = false;
+  ws.onmessage = (msg) => {
+    const event = JSON.parse(msg.data as string) as LiveEvent;
+    if (event.type === "done") finished = true;
+    onEvent(event);
+  };
   ws.onclose = (e) => {
     if (e.code === 4404) onNotFound?.();
+    else if (!finished) onDropped?.(); // the server went away mid-search
   };
   return () => {
     ws.onclose = null;

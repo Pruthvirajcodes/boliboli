@@ -38,12 +38,18 @@ def test_the_model_improves_what_the_rules_read() -> None:
 
 def test_the_model_cant_invent_a_budget_or_a_category() -> None:
     base = parse_intent("iPhone 15 screen repair")
-    intent = merge_plan(base, {"budget": 15000, "category": "phones", "area": "Mars"})
+    intent = merge_plan(base, {"budget": 15000, "category": "phones", "area": None})
     assert (intent.budget, intent.category, intent.area) == (
         None,
         "other",
         "Koramangala",
     )
+
+
+def test_a_place_outside_bengaluru_is_kept() -> None:
+    base = parse_intent("2bhk flat in Andheri under 30k")
+    intent = merge_plan(base, {"area": "Andheri, Mumbai", "budget": 30000})
+    assert (intent.area, intent.budget) == ("Andheri, Mumbai", 30000)
 
 
 def test_a_garbled_plan_leaves_the_rules_alone() -> None:

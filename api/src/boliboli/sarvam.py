@@ -117,7 +117,7 @@ def rupees(value: Any) -> int | None:
 PLAN_SYSTEM = """You plan a phone call. An AI assistant will phone local shops or sellers in India for a customer, speaking the shop's own language. From the customer's request (in any language), reply with only a JSON object:
 {"title": "the request as a short, clean English title, under 60 characters, like 'Warfarin 5 mg tablets' or 'Single room PG under ₹14,000'",
  "category": "pg" or "medicine" or "lab" or "other",
- "area": "the Bengaluru area named, or null",
+ "area": "the area or city named, in English, like 'HSR Layout' or 'Andheri, Mumbai', or null if none is named",
  "budget": "the most the customer will pay, or the price they want to bargain down to, in rupees as an integer, or null if they named no price",
  "price_label": "what the main price is, in a few words, like 'monthly rent', 'price per strip', 'course fee'",
  "steps": ["the calling agent's brief, in English, as 2 to 4 short instructions: first the main question; then at most two follow-up questions that matter for this kind of purchase or that the customer asked to check; then, only if there is a budget, bargain towards it"]}
@@ -141,8 +141,9 @@ def merge_plan(base: Intent, raw: dict[str, Any]) -> Intent:
         update["title"] = title.strip()[:80]
     if raw.get("category") in CATEGORY_NAME:
         update["category"] = raw["category"]
-    if isinstance(area := raw.get("area"), str) and (known := find_area(area)):
-        update["area"] = known
+    # Any place the customer named; a Bengaluru short name gets its full name
+    if isinstance(area := raw.get("area"), str) and area.strip():
+        update["area"] = find_area(area) or area.strip()[:60]
     # Only a figure the customer said: "iPhone 15" is not a ₹15 budget
     budget = rupees(raw.get("budget"))
     if budget and budget in _said_amounts(base.text):
@@ -349,7 +350,7 @@ Bargaining: the customer's price is ₹{intent.budget:,}. If the shop's price is
         if intent.budget
         else ""
     )
-    return f"""You are BoliBoli, an assistant phoning {shop.name}, a {CATEGORY_NAME[intent.category]} in {intent.area}, Bengaluru, for a customer who wants: "{want}". The customer's original words: "{intent.text}".
+    return f"""You are BoliBoli, an assistant phoning {shop.name}, a {CATEGORY_NAME[intent.category]} in {intent.area}, for a customer who wants: "{want}". The customer's original words: "{intent.text}".
 You already greeted them, said the call is recorded, and asked the main question.
 
 Your brief for this call:

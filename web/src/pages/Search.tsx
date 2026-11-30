@@ -19,6 +19,7 @@ export function Search({ id }: { id: string }) {
   const intent = useMemo(() => recallSearch(id) ?? getPast(id)?.intent ?? null, [id]);
   const [done, setDone] = useState(false);
   const [lost, setLost] = useState(false);
+  const [dropped, setDropped] = useState(false);
 
   const { data: callCards } = useLiveQuery((q) => q.from({ c: calls }).orderBy(({ c }) => c.order));
   const { data: hits } = useLiveQuery((q) => q.from({ h: indexHits }).orderBy(({ h }) => h.order));
@@ -43,6 +44,10 @@ export function Search({ id }: { id: string }) {
         if (!past) return setLost(true);
         past.hits.forEach((h) => indexHits.insert(h));
         past.calls.forEach((c) => calls.insert(c));
+        setDone(true);
+      },
+      () => {
+        setDropped(true);
         setDone(true);
       },
     );
@@ -85,6 +90,12 @@ export function Search({ id }: { id: string }) {
       <div className="mt-2">
         {intent ? <RequestTitle intent={intent} /> : <h1 className="text-xl font-bold">Prices</h1>}
       </div>
+
+      {dropped && (
+        <p role="alert" className="mt-4 text-sm font-semibold">
+          Lost the connection to boliboli, so the calls may have stopped. Ask again to retry.
+        </p>
+      )}
 
       {lost ? (
         <p className="mt-6 text-ink-soft">This search has ended. Ask again for fresh prices.</p>
