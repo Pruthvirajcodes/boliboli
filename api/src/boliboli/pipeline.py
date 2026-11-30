@@ -1,10 +1,11 @@
 """The audio side of one live call, built with Pipecat.
 
-    Plivo audio -> VendorTap -> Sarvam STT -> user turns -> Sarvam LLM -> VoiceFollower
-        -> Sarvam TTS -> Plivo
+    Plivo audio -> Sarvam STT -> user turns -> Sarvam LLM -> VoiceFollower
+        -> Sarvam TTS -> Plivo -> recorder
 
 The STT detects whatever language the shop speaks, the agent is told to answer in it,
-and VoiceFollower switches the voice to match the script of each reply.
+and VoiceFollower switches the voice to match the script of each reply. The recorder
+keeps both sides of the whole call as one WAV: the proof behind every answer.
 
 Sarvam's own voice-activity signals decide when the shop has finished a turn. The shop
 can't interrupt the agent (a "haan?" mid-sentence doesn't cut off the recording
@@ -14,6 +15,7 @@ notice). This module is the only one that knows Pipecat exists: it hands the cal
 
 import asyncio
 import logging
+import wave
 from typing import TYPE_CHECKING
 
 from fastapi import WebSocket
@@ -22,7 +24,6 @@ from pipecat.frames.frames import (
     EndFrame,
     Frame,
     FunctionCallResultProperties,
-    InputAudioRawFrame,
     InterimTranscriptionFrame,
     LLMTextFrame,
     ProposedUserStartedSpeakingFrame,
@@ -36,6 +37,7 @@ from pipecat.processors.aggregators.llm_response_universal import (
     LLMContextAggregatorPair,
     LLMUserAggregatorParams,
 )
+from pipecat.processors.audio.audio_buffer_processor import AudioBufferProcessor
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.runner.utils import parse_telephony_websocket
 from pipecat.serializers.plivo import PlivoFrameSerializer
@@ -58,11 +60,11 @@ from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 
 from .models import Language
-from .sarvam import CHAT_MODEL, system_prompt
+from .sarvam import AGENT_OUTCOMES, CHAT_MODEL, call_prompt
 from .settings import settings
 
 if TYPE_CHECKING:
-    from .live import LiveCall
+    from .phone import LiveCall
 
 log = logging.getLogger("boliboli.pipeline")
 
@@ -113,12 +115,76 @@ GOODBYE: dict[Language, tuple[str, str]] = {
         "Okay, thank you. We'll get back to you.",
     ),
 }
+# Said instead of the goodbye when the shop asked something only the customer knows
+CHECK_BACK: dict[Language, tuple[str, str]] = {
+    "hi": (
+        "ठीक है, मैं कस्टमर से पूछकर दो मिनट में वापस कॉल करता हूँ। धन्यवाद।",
+        "Okay, I'll check with the customer and call you back in two minutes. Thank you.",
+    ),
+    "kn": (
+        "ಸರಿ, ನಾನು ಕಸ್ಟಮರ್ ಹತ್ತಿರ ಕೇಳಿ ಎರಡು ನಿಮಿಷದಲ್ಲಿ ಮತ್ತೆ ಕರೆ ಮಾಡ್ತೀನಿ. ಧನ್ಯವಾದಗಳು.",
+        "Okay, I'll check with the customer and call you back in two minutes. Thank you.",
+    ),
+    "ta": (
+        "சரி, கஸ்டமர்கிட்ட கேட்டுட்டு ரெண்டு நிமிஷத்துல திரும்ப கூப்பிடுறேன். நன்றி.",
+        "Okay, I'll check with the customer and call you back in two minutes. Thanks.",
+    ),
+    "te": (
+        "సరే, కస్టమర్‌ని అడిగి రెండు నిమిషాల్లో మళ్ళీ కాల్ చేస్తాను. ధన్యవాదాలు.",
+        "Okay, I'll check with the customer and call you back in two minutes. Thank you.",
+    ),
+    "ml": (
+        "ശരി, കസ്റ്റമറോട് ചോദിച്ചിട്ട് രണ്ട് മിനിറ്റിനുള്ളിൽ തിരിച്ചു വിളിക്കാം. നന്ദി.",
+        "Okay, I'll check with the customer and call you back in two minutes. Thank you.",
+    ),
+    "mr": (
+        "ठीक आहे, मी कस्टमरला विचारून दोन मिनिटांत परत कॉल करतो. धन्यवाद.",
+        "Okay, I'll check with the customer and call you back in two minutes. Thank you.",
+    ),
+    "bn": (
+        "ঠিক আছে, আমি কাস্টমারকে জিজ্ঞেস করে দুই মিনিটে আবার ফোন করছি। ধন্যবাদ।",
+        "Okay, I'll check with the customer and call you back in two minutes. Thank you.",
+    ),
+    "gu": (
+        "સારું, હું કસ્ટમરને પૂછીને બે મિનિટમાં ફરી કૉલ કરું છું. આભાર.",
+        "Okay, I'll check with the customer and call you back in two minutes. Thank you.",
+    ),
+    "pa": (
+        "ਠੀਕ ਹੈ, ਮੈਂ ਕਸਟਮਰ ਨੂੰ ਪੁੱਛ ਕੇ ਦੋ ਮਿੰਟ ਵਿੱਚ ਦੁਬਾਰਾ ਕਾਲ ਕਰਦਾ ਹਾਂ। ਧੰਨਵਾਦ।",
+        "Okay, I'll check with the customer and call you back in two minutes. Thank you.",
+    ),
+    "od": (
+        "ଠିକ ଅଛି, ମୁଁ କଷ୍ଟମରଙ୍କୁ ପଚାରି ଦୁଇ ମିନିଟରେ ପୁଣି କଲ କରିବି। ଧନ୍ୟବାଦ।",
+        "Okay, I'll check with the customer and call you back in two minutes. Thank you.",
+    ),
+    "en": (
+        "Okay, I'll check with the customer and call you back in two minutes. Thank you.",
+        "Okay, I'll check with the customer and call you back in two minutes. Thank you.",
+    ),
+}
 END_CALL = FunctionSchema(
     name="end_call",
-    description="Hang up. The system says goodbye for you.",
-    properties={},
-    required=[],
+    description="Hang up, saying how the call went. The system says goodbye for you.",
+    properties={
+        "outcome": {
+            "type": "string",
+            "enum": list(AGENT_OUTCOMES),
+            "description": "How the call ended.",
+        },
+        "note": {
+            "type": "string",
+            "description": "callback_later: when they said to call. "
+            "needs_info: the question the shop asked that you couldn't answer.",
+        },
+    },
+    required=["outcome"],
 )
+
+
+def farewell(outcome: str | None, language: Language) -> tuple[str, str]:
+    """What the agent says as it hangs up: a promise to call back if the shop is owed
+    an answer, a plain goodbye otherwise."""
+    return (CHECK_BACK if outcome == "needs_info" else GOODBYE)[language]
 
 
 class HoldingTurnStop(ExternalUserTurnStopStrategy):
@@ -217,18 +283,17 @@ class VoiceFollower(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
-class VendorTap(FrameProcessor):
-    """Keeps the last few seconds of the shop's audio, for the proof clip."""
-
-    def __init__(self, call: "LiveCall") -> None:
-        super().__init__()
-        self.call = call
-
-    async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
-        await super().process_frame(frame, direction)
-        if isinstance(frame, InputAudioRawFrame):
-            self.call.audio.append(frame.audio)
-        await self.push_frame(frame, direction)
+def save_recording(call_id: str, audio: bytes, sample_rate: int, channels: int) -> str:
+    """The whole call as a WAV under the clips folder; returns the URL it is served at."""
+    folder = settings.data_dir / "clips"
+    folder.mkdir(parents=True, exist_ok=True)
+    name = f"{call_id}.wav"
+    with wave.open(str(folder / name), "wb") as w:
+        w.setnchannels(channels)
+        w.setsampwidth(2)
+        w.setframerate(sample_rate)
+        w.writeframes(audio)
+    return f"/clips/live/{name}"
 
 
 async def run_call(ws: WebSocket, call: "LiveCall") -> None:
@@ -262,7 +327,7 @@ async def run_call(ws: WebSocket, call: "LiveCall") -> None:
         api_key=settings.sarvam_api_key,
         settings=SarvamLLMService.Settings(
             model=CHAT_MODEL,
-            system_instruction=system_prompt(call.search.intent, call.shop),
+            system_instruction=call_prompt(call.brief, call.shop, call.record),
         ),
     )
     tts = SarvamTTSService(
@@ -276,23 +341,36 @@ async def run_call(ws: WebSocket, call: "LiveCall") -> None:
         context,
         user_params=LLMUserAggregatorParams(user_turn_strategies=turn_strategies()),
     )
+    # Both sides of the call, mixed to one channel, written out when the call ends
+    recorder = AudioBufferProcessor(num_channels=1, auto_start_recording=True)
     worker = PipelineWorker(
         Pipeline(
             [
                 transport.input(),
-                VendorTap(call),
                 stt,
                 turns.user(),
                 llm,
                 VoiceFollower(call),
                 tts,
                 transport.output(),
+                recorder,
                 turns.assistant(),
             ]
         ),
         params=PipelineParams(audio_in_sample_rate=RATE, audio_out_sample_rate=RATE),
     )
-    ours = {call.opener[0], *(bye for bye, _ in GOODBYE.values())}  # spoken directly
+    ours = {  # spoken directly, not by the model
+        call.opener[0],
+        *(bye for bye, _ in GOODBYE.values()),
+        *(bye for bye, _ in CHECK_BACK.values()),
+    }
+
+    @recorder.event_handler("on_audio_data")
+    async def _recorded(_recorder, audio: bytes, sample_rate: int, channels: int):
+        if audio:
+            call.recording_url = save_recording(
+                call.call_id, audio, sample_rate, channels
+            )
 
     async def stop() -> None:
         await worker.cancel()
@@ -301,13 +379,20 @@ async def run_call(ws: WebSocket, call: "LiveCall") -> None:
         if call.ending:
             return
         call.ending = True
-        bye, bye_en = GOODBYE[call.language]  # in whatever language the call is in now
+        # In whatever language the call is in now
+        bye, bye_en = farewell(call.outcome, call.language)
         await call.lines.put(("agent", bye, bye_en))
         await worker.queue_frames(
             [TTSSpeakFrame(bye, append_to_context=False), EndFrame()]
         )
 
     async def end_call(params: FunctionCallParams) -> None:
+        outcome = params.arguments.get("outcome")
+        if outcome in AGENT_OUTCOMES:
+            call.outcome = outcome
+        note = params.arguments.get("note")
+        if isinstance(note, str) and note.strip():
+            call.note = note.strip()[:200]
         await params.result_callback(
             {"ok": True}, properties=FunctionCallResultProperties(run_llm=False)
         )
@@ -319,7 +404,6 @@ async def run_call(ws: WebSocket, call: "LiveCall") -> None:
     @transport.event_handler("on_client_connected")
     async def _connected(_transport, _ws):
         await call.lines.put(("agent", *call.opener))
-        call.last_agent = call.opener[0]
         await worker.queue_frame(TTSSpeakFrame(call.opener[0], append_to_context=True))
 
     @transport.event_handler("on_client_disconnected")
@@ -329,14 +413,13 @@ async def run_call(ws: WebSocket, call: "LiveCall") -> None:
     @turns.user().event_handler("on_user_turn_stopped")
     async def _shop_said(_aggregator, _strategy, message):
         if message.content:
-            await call.lines.put(("vendor", message.content, call.vendor_audio()))
+            await call.lines.put(("vendor", message.content, None))
 
     @turns.assistant().event_handler("on_assistant_turn_stopped")
     async def _agent_said(_aggregator, message):
         text = (message.content or "").strip()
         if not text or text in ours:
             return
-        call.last_agent = text
         await call.lines.put(("agent", text, None))
 
     async def time_limit() -> None:

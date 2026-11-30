@@ -1,6 +1,6 @@
 import asyncio
+import contextlib
 import logging
-from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
@@ -10,48 +10,54 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, TypeAdapter
 
-from . import live, sarvam, sim
-from .coordinator import Coordinator, Search
-from .intent import parse_intent
+from . import discovery, phone, sarvam, scripted
 from .models import (
-    Event,
-    Intent,
     Language,
-    SearchCreated,
-    SearchDone,
-    SearchRequest,
+    Message,
+    ThreadCreate,
+    ThreadCreated,
     ThreadEvent,
 )
 from .settings import settings
 from .store import Store
+from .threads import Busy, Runner
 
 SIM_CLIPS = Path(__file__).parent / "sim_clips"
 LIVE_CLIPS = settings.data_dir / "clips"
 LIVE_CLIPS.mkdir(parents=True, exist_ok=True)
-EVENT = TypeAdapter(Event)
+EVENT = TypeAdapter(ThreadEvent)
 log = logging.getLogger("boliboli")
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
 )
 
 store = Store(
-    settings.data_dir
-    / f"boliboli-{settings.mode}.db",  # SIM never mixes into live data
+    # Scripted calls never mix into what real shops said
+    settings.data_dir / f"boliboli-{'sim' if settings.simulated else 'live'}.db",
     ask_cooldown=timedelta(hours=settings.ask_cooldown_hours),
 )
-coordinator = Coordinator()
-_tasks: set[asyncio.Task[None]] = set()
+if settings.simulated:
+    # Scripted shops and the rule-based master agent: no keys, no network
+    _scripted = scripted.Scripted()
+    runner = Runner(store, _scripted, _scripted, ai=False)
+else:
+    runner = Runner(store, discovery.MapsFinder(store), phone.PhoneDialer(), ai=True)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    if settings.mode == "sim":
-        _reset_sim()  # every start gives the same demo; live data is kept
+    if settings.simulated:
+        store.reset()  # every start gives the same demo; live data is kept
+        if settings.mode == "live":
+            log.warning(
+                "MODE=live but %s missing: calls are simulated",
+                ", ".join(settings.missing_live_keys()),
+            )
     yield
 
 
-app = FastAPI(title="BoliBoli API", version="0.1.0", lifespan=lifespan)
-app.include_router(live.router)
+app = FastAPI(title="BoliBoli API", version="0.2.0", lifespan=lifespan)
+app.include_router(phone.router)
 app.mount("/clips/live", StaticFiles(directory=LIVE_CLIPS), name="live-clips")
 app.mount("/clips", StaticFiles(directory=SIM_CLIPS), name="clips")
 
@@ -70,13 +76,13 @@ class Health(BaseModel):
     dial_real_shops: bool = False
 
 
-class IntentRequest(BaseModel):
-    text: str
-
-
 class Heard(BaseModel):
     text: str
     language: Language | None = None
+
+
+class Posted(BaseModel):
+    ok: bool = True
 
 
 MAX_REQUEST_AUDIO = 2_000_000  # bytes: about a minute of 16 kHz WAV
@@ -93,15 +99,6 @@ def health() -> Health:
         discovery=bool(settings.apify_token),
         dial_real_shops=settings.dial_real_shops,
     )
-
-
-@app.post("/api/intent")
-async def intent(body: IntentRequest) -> Intent:
-    """The request read into a title and a call brief by Sarvam's model; rules without a key."""
-    if not settings.sarvam_api_key:
-        return parse_intent(body.text)
-    async with aiohttp.ClientSession() as session:
-        return await sarvam.plan(session, body.text)
 
 
 @app.post("/api/transcribe")
@@ -121,38 +118,32 @@ async def transcribe(request: Request) -> Heard:
     return Heard(text=text, language=language)
 
 
-@app.post("/api/searches")
-async def create_search(body: SearchRequest) -> SearchCreated:
-    if settings.mode == "live" and (missing := settings.missing_live_keys()):
-        raise HTTPException(503, f"Live mode is missing: {', '.join(missing)}")
-    if running := coordinator.in_flight(body.intent):
-        return SearchCreated(search_id=running.id)  # join it: never call a shop twice
-    search = coordinator.create(body.intent)
-    runner = live.run_search if settings.mode == "live" else sim.run_search
-    task = asyncio.create_task(_run(search, runner))
-    _tasks.add(task)
-    task.add_done_callback(_tasks.discard)
-    return SearchCreated(search_id=search.id)
+# ---- Threads: one conversation, many turns ------------------------------------------
 
 
-async def _run(
-    search: Search, runner: Callable[[Search, Store], Awaitable[None]]
-) -> None:
-    """Whatever happens inside a search, the app always gets its `done` event."""
+@app.post("/api/threads")
+async def create_thread(body: ThreadCreate) -> ThreadCreated:
+    """Starts a conversation with its first message. Follow it on /ws/threads/{id}."""
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(400, "Say or type what you need")
+    return ThreadCreated(thread_id=runner.start(text).id)
+
+
+@app.post("/api/threads/{thread_id}/messages")
+async def post_message(thread_id: str, body: Message) -> Posted:
+    """The customer's next message: an answer, a follow-up, or "try other shops"."""
+    thread = runner.threads.get(thread_id)
+    if thread is None:
+        raise HTTPException(404, "Thread not found")
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(400, "Say or type what you need")
     try:
-        await runner(search, store)
-    except Exception:
-        log.exception("search %s failed", search.id)
-    finally:
-        if not search.finished:
-            best = search.best.call_id if search.best else None
-            search.emit(SearchDone(best_call_id=best))
-
-
-@app.get("/api/events/schema")
-def event_schema() -> list[Event]:
-    """Never called by the app. Exposes the live event types in OpenAPI for codegen."""
-    return []
+        runner.post(thread, text)
+    except Busy as e:
+        raise HTTPException(409, "Still working on your last message") from e
+    return Posted()
 
 
 @app.get("/api/threads/schema")
@@ -161,37 +152,41 @@ def thread_event_schema() -> list[ThreadEvent]:
     return []
 
 
-def _reset_sim() -> None:
-    store.reset()
-    sim.seed(store)
-
-
 @app.post("/api/sim/reset")
 def sim_reset() -> Health:
-    if settings.mode != "sim":
+    if not settings.simulated:
         raise HTTPException(403, "Reset only exists in SIM mode; live data is kept.")
-    _reset_sim()
+    store.reset()
     return health()
 
 
-@app.websocket("/ws/searches/{search_id}")
-async def search_events(ws: WebSocket, search_id: str) -> None:
+@app.websocket("/ws/threads/{thread_id}")
+async def thread_events(ws: WebSocket, thread_id: str) -> None:
+    """Everything on the thread so far, then each new event, across turns."""
     await (
         ws.accept()
     )  # accept first: a close before accept reaches the browser as HTTP 403
-    search = coordinator.searches.get(search_id)
-    if search is None:
-        await ws.close(code=4404, reason="Search not found")
+    thread = runner.threads.get(thread_id)
+    if thread is None:
+        await ws.close(code=4404, reason="Thread not found")
         return
-    queue = search.subscribe()
-    try:
+    queue = thread.subscribe()
+
+    async def pump() -> None:
         while True:
             event = await queue.get()
             await ws.send_text(EVENT.dump_json(event).decode())
-            if isinstance(event, SearchDone):
-                break
-        await ws.close()
+
+    sender = asyncio.create_task(pump())
+    try:
+        while True:
+            await (
+                ws.receive_text()
+            )  # nothing is expected; this notices the client leaving
     except WebSocketDisconnect:
         pass
     finally:
-        search.unsubscribe(queue)
+        sender.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await sender
+        thread.unsubscribe(queue)

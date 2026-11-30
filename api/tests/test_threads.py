@@ -1,0 +1,330 @@
+"""The runner's mechanics, with the master agent, the shops and the phone all stubbed."""
+
+import asyncio
+from datetime import timedelta
+from typing import Any
+
+import pytest
+
+from boliboli import master, threads
+from boliboli.models import (
+    Answer,
+    Brief,
+    CachedResult,
+    CallRecord,
+    CallStarted,
+    CallSummarised,
+    CallSummary,
+    MasterSaid,
+    RoundStarted,
+    Shop,
+    TurnDone,
+)
+from boliboli.settings import settings
+from boliboli.store import Store
+from boliboli.threads import Busy, Found, Runner, Thread
+
+
+def brief(item: str = "dolo 650") -> Brief:
+    return Brief(
+        title=item,
+        item=item,
+        call="pharmacy",
+        area="HSR Layout",
+        city="Bengaluru",
+        goal="x",
+    )
+
+
+def shop(i: int, source: str = "sim") -> Shop:
+    return Shop.model_validate(
+        {
+            "id": f"s{i}",
+            "name": f"Shop {i}",
+            "phone": f"+9198000000{i:02}",
+            "area": "HSR Layout",
+            "language": "kn",
+            "source": source,
+        }
+    )
+
+
+class Shops:
+    def __init__(self, n: int = 20, source: str = "sim") -> None:
+        self.shops = [shop(i, source) for i in range(n)]
+        self.asked = 0
+
+    async def find(self, brief: Brief) -> Found:
+        self.asked += 1
+        return Found(list(self.shops), f"Found {len(self.shops)} shops.")
+
+
+class Phone:
+    """Answers every call; `outcomes` overrides by shop id, `boom` raises."""
+
+    def __init__(self, outcomes: dict[str, CallSummary] | None = None) -> None:
+        self.outcomes = outcomes or {}
+        self.calls: list[CallRecord] = []
+        self.boom = False
+
+    async def call(
+        self, thread: Thread, brief: Brief, record: CallRecord
+    ) -> CallSummary:
+        self.calls.append(record)
+        if self.boom:
+            raise RuntimeError("line exploded")
+        return self.outcomes.get(
+            record.shop.id, CallSummary(outcome="answered", headline="₹30 a strip")
+        )
+
+
+class Master:
+    """A scripted master agent: one Read per customer message, a Decision per round."""
+
+    def __init__(self, reads: list[master.Read], finish_after: int = 1) -> None:
+        self.reads, self.finish_after = reads, finish_after
+        self.contexts: list[master.Context] = []
+        self.ask: str | None = None
+
+    async def read(self, _s: Any, ctx: master.Context, _t: str) -> master.Read:
+        self.contexts.append(ctx)
+        return self.reads.pop(0)
+
+    async def decide(
+        self, _s: Any, _b: Brief, records: list[CallRecord], round_no: int, left: int
+    ) -> master.Decision:
+        done = round_no >= self.finish_after
+        return master.Decision(
+            finish=done, thinking=f"Round {round_no} done. Trying more.", ask=self.ask
+        )
+
+    async def answer(
+        self,
+        _s: Any,
+        _b: Brief,
+        turn: int,
+        records: list[CallRecord],
+        cached: list[CachedResult],
+    ) -> Answer:
+        return Answer(turn=turn, lead=f"{len(records)} called, {len(cached)} reused.")
+
+
+@pytest.fixture
+def phone() -> Phone:
+    return Phone()
+
+
+@pytest.fixture
+def shops() -> Shops:
+    return Shops()
+
+
+@pytest.fixture
+def runner(monkeypatch: pytest.MonkeyPatch, shops: Shops, phone: Phone) -> Runner:
+    monkeypatch.setattr(settings, "calls_per_round", 3)
+    monkeypatch.setattr(settings, "ask_cooldown_hours", 24.0)
+    return Runner(Store(ask_cooldown=timedelta(hours=24)), shops, phone, ai=False)
+
+
+def use(monkeypatch: pytest.MonkeyPatch, m: Master) -> Master:
+    for name in ("read", "decide", "answer"):
+        monkeypatch.setattr(threads.master, name, getattr(m, name))
+    return m
+
+
+def call(**extra: Any) -> master.Read:
+    return master.Read.model_validate({"action": "call", **extra})
+
+
+def of[E](thread: Thread, kind: type[E], turn: int | None = None) -> list[E]:
+    return [
+        e
+        for e in thread.events
+        if isinstance(e, kind) and (turn is None or getattr(e, "turn", turn) == turn)
+    ]
+
+
+@pytest.mark.anyio
+async def test_a_question_ends_the_turn_waiting_then_the_answer_starts_calls(
+    runner: Runner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = use(
+        monkeypatch,
+        Master(
+            [
+                master.Read(action="ask", questions=["Which strength?"]),
+                call(brief=brief()),
+            ]
+        ),
+    )
+    thread = Thread()
+    await runner.run_turn(thread, "dolo")
+    assert [e.kind for e in of(thread, MasterSaid)] == ["question"]
+    assert thread.events[-1] == TurnDone(turn=1, waiting=True) and thread.waiting
+    assert of(thread, CallStarted) == [] and not thread.busy
+
+    await runner.run_turn(thread, "650, one strip")
+    assert m.contexts[1].waiting and m.contexts[1].said[0] == ("customer", "dolo")
+    assert len(of(thread, CallStarted)) == 3
+    assert [type(e) for e in thread.events[-2:]] == [Answer, TurnDone]
+    assert thread.events[-1] == TurnDone(turn=2, waiting=False)
+    assert len([e for e in thread.events if isinstance(e, TurnDone)]) == 2
+
+
+@pytest.mark.anyio
+async def test_rounds_with_a_thinking_note_between_and_a_summary_per_call(
+    runner: Runner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use(monkeypatch, Master([call(brief=brief())], finish_after=2))
+    thread = Thread()
+    await runner.run_turn(thread, "dolo 650 in HSR")
+    assert [(r.round, r.calls) for r in of(thread, RoundStarted)] == [(1, 3), (2, 3)]
+    assert [e.round for e in of(thread, CallStarted)] == [1, 1, 1, 2, 2, 2]
+    notes = [e.text for e in of(thread, MasterSaid)]
+    assert notes == ["Found 20 shops.", "Round 1 done. Trying more."]
+    assert len(of(thread, CallSummarised)) == 6 and len(thread.shops_left) == 14
+    kinds = [type(e) for e in thread.events]
+    assert kinds.index(RoundStarted) < kinds.index(CallStarted) < kinds.index(Answer)
+
+
+@pytest.mark.anyio
+async def test_a_turn_stops_at_four_rounds_and_twelve_calls(
+    runner: Runner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use(monkeypatch, Master([call(brief=brief())], finish_after=99))
+    thread = Thread()
+    await runner.run_turn(thread, "dolo 650 in HSR")
+    assert len(of(thread, RoundStarted)) == master.MAX_ROUNDS == 4
+    assert len(of(thread, CallStarted)) == 12 == threads.MAX_CALLS
+
+    monkeypatch.setattr(settings, "calls_per_round", 5)
+    use(monkeypatch, Master([call(brief=brief("crocin"))], finish_after=99))
+    wide = Thread()
+    await runner.run_turn(wide, "crocin in HSR")
+    assert len(of(wide, CallStarted)) == 12  # 5 + 5 + 2
+
+
+@pytest.mark.anyio
+async def test_a_call_or_a_master_that_fails_still_ends_the_turn(
+    runner: Runner, phone: Phone, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use(monkeypatch, Master([call(brief=brief())]))
+    phone.boom = True
+    thread = Thread()
+    await runner.run_turn(thread, "dolo 650 in HSR")
+    assert {e.summary.outcome for e in of(thread, CallSummarised)} == {"failed"}
+    assert isinstance(thread.events[-1], TurnDone) and not thread.busy
+
+    use(monkeypatch, Master([]))  # read() raises: nothing left to pop
+    await runner.run_turn(thread, "again")
+    assert of(thread, MasterSaid, 2)[-1].text.startswith("Something went wrong")
+    assert thread.events[-1] == TurnDone(turn=2, waiting=False)
+
+
+@pytest.mark.anyio
+async def test_a_shops_question_goes_to_the_customer_and_the_answer_goes_back(
+    runner: Runner, shops: Shops, phone: Phone, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asks = CallSummary(
+        outcome="needs_info", headline="Asked about food", question="With food?"
+    )
+    phone.outcomes = {"s1": asks}
+    m = use(monkeypatch, Master([call(brief=brief())]))
+    m.ask = "Shop 1 asked: with food?"
+    thread = Thread()
+    await runner.run_turn(thread, "pg in HSR")
+    assert of(thread, MasterSaid)[-1].kind == "question"
+    assert thread.events[-1] == TurnDone(turn=1, waiting=True)
+    first = next(r for r in thread.records.values() if r.shop.id == "s1")
+
+    m.ask = None
+    m.reads.append(
+        call(callbacks=[{"call_id": first.call_id, "tell": "Yes, with food."}])
+    )
+    await runner.run_turn(thread, "yes with food")
+    again = of(thread, CallStarted, 2)
+    assert [(e.shop.id, e.callback) for e in again] == [("s1", True)]
+    record = thread.records[again[0].call_id]
+    assert (record.asked, record.tell) == ("With food?", "Yes, with food.")
+    assert shops.asked == 1  # no new lookup
+    assert m.contexts[1].records and m.contexts[1].waiting
+
+
+@pytest.mark.anyio
+async def test_earlier_answers_are_reused_until_fresh_calls_are_asked_for(
+    runner: Runner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use(monkeypatch, Master([call(brief=brief())]))
+    await runner.run_turn(Thread(), "dolo 650 in HSR")
+
+    use(monkeypatch, Master([call(brief=brief()), call(brief=brief(), fresh=True)]))
+    second = Thread()
+    await runner.run_turn(second, "dolo 650 in HSR")
+    assert len(of(second, CachedResult)) == 3 and of(second, CallStarted) == []
+    answer = of(second, Answer)[0]
+    assert answer.lead == "0 called, 3 reused." and "call again" in (answer.note or "")
+
+    await runner.run_turn(second, "call again")
+    assert of(second, CachedResult, 2) == [] and len(of(second, CallStarted, 2)) == 3
+
+
+@pytest.mark.anyio
+async def test_a_different_request_never_gets_another_requests_answers(
+    runner: Runner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The old bug: two requests in the same area shared one search."""
+    use(monkeypatch, Master([call(brief=brief("single room pg"))]))
+    await runner.run_turn(Thread(), "pg in HSR")
+    use(monkeypatch, Master([call(brief=brief("dolo 650"))]))
+    other = Thread()
+    await runner.run_turn(other, "dolo 650 in HSR")
+    assert of(other, CachedResult) == [] and len(of(other, CallStarted)) == 3
+
+
+@pytest.mark.anyio
+async def test_try_other_shops_calls_new_ones_and_says_so_when_none_are_left(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "calls_per_round", 3)
+    runner = Runner(Store(), Shops(5), Phone(), ai=False)
+    use(
+        monkeypatch,
+        Master([call(brief=brief()), call(more=True), call(more=True)]),
+    )
+    thread = Thread()
+    await runner.run_turn(thread, "dolo 650 in HSR")
+    await runner.run_turn(thread, "not happy, try other shops")
+    assert [e.shop.id for e in of(thread, CallStarted)] == [
+        "s0",
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+    ]
+    await runner.run_turn(thread, "more")
+    assert of(thread, CallStarted, 3) == []
+    assert "every shop" in of(thread, MasterSaid, 3)[-1].text
+
+    # Test numbers stand in for the next shops, so they can be phoned again
+    tests = Runner(Store(), Shops(2, "test"), Phone(), ai=False)
+    use(monkeypatch, Master([call(brief=brief()), call(more=True)]))
+    t = Thread()
+    await tests.run_turn(t, "dolo 650 in HSR")
+    await tests.run_turn(t, "try other shops")
+    assert [e.shop.id for e in of(t, CallStarted)] == ["s0", "s1", "s0", "s1"]
+
+
+@pytest.mark.anyio
+async def test_a_second_message_is_refused_while_a_turn_runs(
+    runner: Runner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use(monkeypatch, Master([call(brief=brief())]))
+    thread = runner.start("dolo 650 in HSR")
+    assert thread.busy and runner.threads[thread.id] is thread
+    with pytest.raises(Busy):
+        runner.post(thread, "hello?")
+    queue = thread.subscribe()
+    async with asyncio.timeout(2):
+        while not isinstance(await queue.get(), TurnDone):
+            pass
+    assert not thread.busy

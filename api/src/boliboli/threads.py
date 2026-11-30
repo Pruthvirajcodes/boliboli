@@ -7,11 +7,36 @@ other: one shop's price is never used on another shop.
 """
 
 import asyncio
+import logging
 import uuid
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
-from .models import Brief, CallRecord, CallSummary, Shop, ThreadEvent, TurnDone
+import aiohttp
+
+from . import master
+from .models import (
+    Brief,
+    CachedResult,
+    CallEnded,
+    CallRecord,
+    CallStarted,
+    CallSummarised,
+    CallSummary,
+    MasterSaid,
+    RoundStarted,
+    Shop,
+    ThreadEvent,
+    TurnDone,
+    Understood,
+    UserSaid,
+)
+from .settings import settings
+from .store import Store
+
+log = logging.getLogger("boliboli.threads")
+
+MAX_CALLS = 12  # shops phoned for one customer message, across all its rounds
 
 Role = Literal["customer", "master"]
 
@@ -80,3 +105,288 @@ class Dialer(Protocol):
         Never raises: a call that fails comes back with outcome "failed".
         """
         ...
+
+
+class Busy(Exception):
+    """A turn is still running on this thread."""
+
+
+class Runner:
+    """Runs each customer message as a turn of the master agent."""
+
+    def __init__(
+        self, store: Store, finder: Finder, dialer: Dialer, *, ai: bool
+    ) -> None:
+        self.store, self.finder, self.dialer = store, finder, dialer
+        # With a model the master agent thinks with Sarvam; without, with the rules
+        self.ai = ai
+        self.threads: dict[str, Thread] = {}
+        self._tasks: set[asyncio.Task[None]] = set()
+
+    def start(self, text: str) -> Thread:
+        thread = Thread()
+        self.threads[thread.id] = thread
+        self.post(thread, text)
+        return thread
+
+    def post(self, thread: Thread, text: str) -> None:
+        if thread.busy:
+            raise Busy(thread.id)
+        thread.busy = True  # before the task starts, so a second message is refused
+        task = asyncio.create_task(self.run_turn(thread, text))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def run_turn(self, thread: Thread, text: str) -> None:
+        """Whatever happens inside a turn, the app always gets its `done` event."""
+        thread.turn += 1
+        thread.busy = True
+        turn = thread.turn
+        prior = list(thread.said)
+        thread.emit(UserSaid(turn=turn, text=text))
+        thread.said.append(("customer", text))
+        waiting = False
+        try:
+            if self.ai:
+                async with aiohttp.ClientSession() as session:
+                    waiting = await self._turn(thread, turn, prior, text, session)
+            else:
+                waiting = await self._turn(thread, turn, prior, text, None)
+        except Exception:
+            log.exception("thread %s: turn %s failed", thread.id, turn)
+            self._say(
+                thread,
+                turn,
+                "thinking",
+                "Something went wrong on my side. Please try again.",
+            )
+        finally:
+            thread.waiting = waiting
+            thread.emit(TurnDone(turn=turn, waiting=waiting))
+
+    # ---- one turn
+
+    def _say(
+        self,
+        thread: Thread,
+        turn: int,
+        kind: Literal["question", "thinking", "reply"],
+        text: str,
+        questions: list[str] | None = None,
+    ) -> None:
+        questions = questions or []
+        thread.emit(MasterSaid(turn=turn, kind=kind, text=text, questions=questions))
+        thread.said.append(("master", " ".join([text, *questions]).strip()))
+
+    def _record(
+        self, thread: Thread, shop: Shop, turn: int, **extra: str | bool | None
+    ) -> CallRecord:
+        """A call about to be placed, registered at once so its webhooks can find it."""
+        record = CallRecord.model_validate(
+            {
+                "call_id": f"{thread.id}-{len(thread.records)}",
+                "shop": shop,
+                "turn": turn,
+                "round": 0,
+                **extra,
+            }
+        )
+        thread.records[record.call_id] = record
+        return record
+
+    def _callbacks(
+        self, thread: Thread, turn: int, plans: list[master.CallbackPlan]
+    ) -> list[CallRecord]:
+        out = []
+        for plan in plans:
+            old = thread.records.get(plan.call_id)
+            if old is None:
+                continue  # the master named a call that never happened
+            out.append(
+                self._record(
+                    thread,
+                    old.shop,
+                    turn,
+                    callback=True,
+                    asked=old.summary.question if old.summary else None,
+                    tell=plan.tell,
+                )
+            )
+        return out
+
+    async def _call(self, thread: Thread, brief: Brief, record: CallRecord) -> None:
+        try:
+            summary = await self.dialer.call(thread, brief, record)
+        except Exception:
+            log.exception("call %s failed", record.call_id)
+            summary = CallSummary(outcome="failed", headline="The call failed.")
+            thread.emit(
+                CallEnded(
+                    call_id=record.call_id, outcome="failed", reason="The call failed."
+                )
+            )
+        record.summary = summary
+        thread.emit(CallSummarised(call_id=record.call_id, summary=summary))
+        try:
+            self.store.save_result(brief, record)
+        except Exception:  # a full disk must not lose the customer their answer
+            log.exception("call %s: couldn't save the result", record.call_id)
+
+    async def _turn(
+        self,
+        thread: Thread,
+        turn: int,
+        prior: list[tuple[Role, str]],
+        text: str,
+        session: aiohttp.ClientSession | None,
+    ) -> bool:
+        """Runs the turn. Returns whether it ended on a question to the customer."""
+        cooldown = settings.ask_cooldown_hours > 0
+        had_brief = thread.brief is not None
+        read = await master.read(
+            session,
+            master.Context(
+                said=prior,
+                brief=thread.brief,
+                records=[r for r in thread.records.values() if r.summary],
+                waiting=thread.waiting,
+                known_items=self.store.recent_items(),
+            ),
+            text,
+        )
+        thread.waiting = False
+        if read.brief:
+            thread.brief = read.brief
+            thread.emit(
+                Understood(
+                    turn=turn, title=read.brief.title, emphasis=read.brief.emphasis
+                )
+            )
+        if read.action == "reply":
+            self._say(thread, turn, "reply", read.say)
+            return False
+        if read.action == "ask":
+            self._say(
+                thread, turn, "question", read.say or "Before I call:", read.questions
+            )
+            return True
+        brief = thread.brief
+        if brief is None:
+            self._say(thread, turn, "reply", "Tell me what you need, and where.")
+            return False
+
+        pending = self._callbacks(thread, turn, read.callbacks)
+        callback_turn = bool(pending)
+        more = read.more and had_brief
+
+        # Answers from earlier calls come first, unless fresh ones were asked for
+        cached: list[CachedResult] = []
+        if not (callback_turn or read.fresh or more) and cooldown:
+            cached = [
+                c.model_copy(update={"turn": turn})
+                for c in self.store.fresh_results(brief)
+            ]
+            for c in cached:
+                thread.emit(c)
+            answered = [c for c in cached if c.summary.outcome == "answered"]
+            if len(answered) >= settings.calls_per_round:
+                answer = await master.answer(session, brief, turn, [], cached)
+                answer.note = (
+                    "These are from earlier calls. Say 'call again' for fresh ones."
+                )
+                thread.emit(answer)
+                thread.said.append(("master", answer.lead))
+                return False
+
+        # Who to phone
+        if more:
+            if not thread.shops_left:
+                called = {r.shop.phone for r in thread.records.values()}
+                found = await self.finder.find(brief)
+                thread.shops_left = [
+                    s
+                    for s in found.shops
+                    # test numbers stand in for whichever shops come next
+                    if s.source == "test" or s.phone not in called
+                ]
+            if not thread.shops_left:
+                self._say(
+                    thread,
+                    turn,
+                    "thinking",
+                    "I've phoned every shop I found. Try a nearby area?",
+                )
+                return False
+        elif not callback_turn:
+            found = await self.finder.find(brief)
+            if found.note:
+                self._say(thread, turn, "thinking", found.note)
+            skip = set() if read.fresh else {c.shop.phone for c in cached}
+            thread.shops_left = [
+                s
+                for s in found.shops
+                if s.phone not in skip
+                and (
+                    read.fresh
+                    or not cooldown
+                    or not self.store.asked_recently(s.phone, brief.item)
+                )
+            ]
+
+        # Rounds: phone a few, read what came back, decide
+        placed: list[CallRecord] = []
+        decision: master.Decision | None = None
+        round_no = 0
+        while round_no < master.MAX_ROUNDS and len(placed) < MAX_CALLS:
+            batch, pending = pending[: MAX_CALLS - len(placed)], []
+            room = min(
+                settings.calls_per_round - len(batch),
+                MAX_CALLS - len(placed) - len(batch),
+            )
+            if not (callback_turn and round_no == 0):
+                while room > 0 and thread.shops_left:
+                    batch.append(self._record(thread, thread.shops_left.pop(0), turn))
+                    room -= 1
+            if not batch:
+                break
+            round_no += 1
+            thread.emit(RoundStarted(turn=turn, round=round_no, calls=len(batch)))
+            for record in batch:
+                record.round = round_no
+                thread.emit(
+                    CallStarted(
+                        call_id=record.call_id,
+                        shop=record.shop,
+                        turn=turn,
+                        round=round_no,
+                        callback=record.callback,
+                    )
+                )
+            await asyncio.gather(*(self._call(thread, brief, r) for r in batch))
+            placed += batch
+            decision = await master.decide(
+                session, brief, placed, round_no, len(thread.shops_left)
+            )
+            can_go_on = (
+                (thread.shops_left or decision.callbacks)
+                and round_no < master.MAX_ROUNDS
+                and len(placed) < MAX_CALLS
+            )
+            if decision.finish or not can_go_on:
+                break
+            if decision.thinking:
+                self._say(thread, turn, "thinking", decision.thinking)
+            pending = self._callbacks(thread, turn, decision.callbacks)
+
+        if not placed and not cached:
+            self._say(
+                thread, turn, "thinking", "I couldn't find any shop to call for this."
+            )
+            return False
+        answer = await master.answer(session, brief, turn, placed, cached)
+        thread.emit(answer)
+        thread.said.append(("master", answer.lead))
+        if decision and decision.ask:
+            self._say(thread, turn, "question", decision.ask)
+            return True
+        return False

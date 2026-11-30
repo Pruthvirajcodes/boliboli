@@ -1,22 +1,31 @@
-"""Sarvam outside the call audio: reading a request into a call brief, transcribing the
-customer's voice, the opener, the agent's instructions, and what the listener makes of
-each line (English translation, prices, extra costs).
+"""Sarvam outside the call audio: transcribing the customer's voice, the opener, the
+call agent's instructions, the English of each line, and the AI summary of a call.
 
 Every request retries on rate limits, server errors and timeouts. Whatever the model
-returns is validated, so a bad reply costs one line's price, never the call.
+returns is validated, so a bad reply costs a summary its detail, never the call.
 """
 
 import json
 import logging
 import re
-from typing import Any
+from typing import Any, get_args
 
 import aiohttp
 import stamina
-from pydantic import BaseModel, ValidationError, field_validator
+from pydantic import ValidationError
 
-from .intent import find_area, parse_intent
-from .models import Category, Intent, Language, Shop
+from .models import (
+    Brief,
+    CallRecord,
+    CallSummary,
+    Chip,
+    ChipKind,
+    Language,
+    Outcome,
+    Price,
+    Shop,
+    TranscriptLine,
+)
 from .settings import settings
 
 log = logging.getLogger("boliboli.sarvam")
@@ -39,25 +48,22 @@ LANGUAGE_NAME: dict[Language, str] = {
     "od": "Odia",
     "en": "Indian English",
 }
-CATEGORY_NAME: dict[Category, str] = {
-    "pg": "PG",
-    "medicine": "medical store",
-    "lab": "diagnostic lab",
-    "other": "seller",
-}
-# What "the price" means per category, and the one follow-up worth asking
-PRICE_OF: dict[Category, str] = {
-    "pg": "monthly rent",
-    "medicine": "price per strip or pack",
-    "lab": "price of the test",
-    "other": "price",
-}
-FOLLOW_UP: dict[Category, str] = {
-    "pg": "Ask one hidden cost: deposit, electricity or maintenance.",
-    "medicine": "Ask if it is in stock right now, and if a cheaper generic is available.",
-    "lab": "Ask when the report comes, and if home sample collection is possible.",
-    "other": "Ask what is included for that price.",
-}
+OUTCOMES: tuple[Outcome, ...] = get_args(Outcome)
+CHIP_KINDS: tuple[ChipKind, ...] = get_args(ChipKind)
+# What the call agent may report when it hangs up (the phone line reports the rest)
+AGENT_OUTCOMES: tuple[Outcome, ...] = (
+    "answered",
+    "callback_later",
+    "not_owner",
+    "person_unavailable",
+    "not_available",
+    "needs_info",
+    "wrong_number",
+    "refused",
+    "busy",
+    "voicemail",
+    "ivr",
+)
 
 
 class SarvamBusy(Exception):
@@ -112,59 +118,7 @@ def rupees(value: Any) -> int | None:
     return None
 
 
-# ---- Reading the customer's request ---------------------------------------------
-
-PLAN_SYSTEM = """You plan a phone call. An AI assistant will phone local shops or sellers in India for a customer, speaking the shop's own language. From the customer's request (in any language), reply with only a JSON object:
-{"title": "the request as a short, clean English title, under 60 characters, like 'Warfarin 5 mg tablets' or 'Single room PG under ₹14,000'",
- "category": "pg" or "medicine" or "lab" or "other",
- "area": "the area or city named, in English, like 'HSR Layout' or 'Andheri, Mumbai', or null if none is named",
- "budget": "the most the customer will pay, or the price they want to bargain down to, in rupees as an integer, or null if they named no price",
- "price_label": "what the main price is, in a few words, like 'monthly rent', 'price per strip', 'course fee'",
- "steps": ["the calling agent's brief, in English, as 2 to 4 short instructions: first the main question; then at most two follow-up questions that matter for this kind of purchase or that the customer asked to check; then, only if there is a budget, bargain towards it"]}
-Reply with the JSON object only, no other text."""
-
-
-def _said_amounts(text: str) -> set[int]:
-    """Every rupee figure the customer actually said: "50", "14k", "13.5 thousand"."""
-    amounts = set()
-    for number, unit in re.findall(
-        r"(\d+(?:\.\d+)?)\s*(k\b|thousand|hazaar|hazar)?", text.lower().replace(",", "")
-    ):
-        amounts.add(round(float(number) * (1000 if unit else 1)))
-    return amounts
-
-
-def merge_plan(base: Intent, raw: dict[str, Any]) -> Intent:
-    """The rule-read intent, improved by whatever the model got right."""
-    update: dict[str, Any] = {}
-    if isinstance(title := raw.get("title"), str) and title.strip():
-        update["title"] = title.strip()[:80]
-    if raw.get("category") in CATEGORY_NAME:
-        update["category"] = raw["category"]
-    # Any place the customer named; a Bengaluru short name gets its full name
-    if isinstance(area := raw.get("area"), str) and area.strip():
-        update["area"] = find_area(area) or area.strip()[:60]
-    # Only a figure the customer said: "iPhone 15" is not a ₹15 budget
-    budget = rupees(raw.get("budget"))
-    if budget and budget in _said_amounts(base.text):
-        update["budget"] = budget
-    if isinstance(label := raw.get("price_label"), str) and label.strip():
-        update["price_label"] = label.strip()[:40]
-    steps = raw.get("steps")
-    if isinstance(steps, list):
-        update["steps"] = [str(x).strip() for x in steps if str(x).strip()][:5]
-    return base.model_copy(update=update)
-
-
-async def plan(session: aiohttp.ClientSession, text: str) -> Intent:
-    """A request read by the model into a title and a brief; the rules if it can't help."""
-    base = parse_intent(text)
-    try:
-        raw = first_json_object(await chat(session, PLAN_SYSTEM, text, max_tokens=600))
-    except (aiohttp.ClientError, TimeoutError, SarvamBusy):
-        log.exception("couldn't plan the request; using the rules")
-        return base
-    return merge_plan(base, raw)
+# ---- Hearing the customer -----------------------------------------------------------
 
 
 def language_of(code: Any) -> Language | None:
@@ -197,99 +151,6 @@ async def transcribe(
     )
 
 
-# ---- What a shopkeeper's line means ----------------------------------------------
-
-
-class HeardCost(BaseModel):
-    label: str
-    amount: int
-    note: str | None = None
-
-    @field_validator("label")
-    @classmethod
-    def _label(cls, v: str) -> str:
-        return v.strip().capitalize()
-
-    @field_validator("amount", mode="before")
-    @classmethod
-    def _amount(cls, v: Any) -> int:
-        amount = rupees(v)
-        if amount is None:
-            raise ValueError("not an amount")
-        return amount
-
-
-class Heard(BaseModel):
-    en: str
-    amount: int | None = None
-    costs: list[HeardCost] = []
-
-    @field_validator("amount", mode="before")
-    @classmethod
-    def _amount(cls, v: Any) -> int | None:
-        amount = rupees(v)
-        return amount if amount else None
-
-    @field_validator("costs", mode="before")
-    @classmethod
-    def _costs(cls, v: Any) -> list[HeardCost]:
-        costs = []
-        for item in v if isinstance(v, list) else []:
-            try:
-                costs.append(HeardCost.model_validate(item))
-            except ValidationError:
-                continue  # one garbled charge shouldn't lose the others
-        return costs
-
-
-def parse_heard(reply: str, said: str) -> Heard:
-    """The model's reply for one vendor line. Falls back to the line itself, no price."""
-    raw = first_json_object(reply)
-    if not isinstance(raw.get("en"), str) or not raw["en"]:
-        raw["en"] = said  # a missing translation shouldn't cost the line its price
-    try:
-        heard = Heard.model_validate(raw)
-    except ValidationError:
-        return Heard(en=said)
-    return heard
-
-
-async def hear(
-    session: aiohttp.ClientSession,
-    intent: Intent,
-    said: str,
-    *,
-    caller_said: str,
-    price_so_far: int | None,
-    shop_said_before: str = "",
-) -> Heard:
-    known = f"₹{price_so_far:,}" if price_so_far else "not yet"
-    price_label = intent.price_label or PRICE_OF[intent.category]
-    reply = await chat(
-        session,
-        "A shopkeeper is speaking on the phone to a caller asking about "
-        f"{CATEGORY_NAME[intent.category]} prices for: {intent.title or intent.text}. "
-        "Translate the shopkeeper line to English and extract prices. Reply only JSON: "
-        '{"en": str, "amount": int|null, "costs": [{"label": str, "amount": int, "note": str|null}]}. '
-        f"`amount` is the {price_label} the shop quotes in this line for what the "
-        "customer wants, in rupees, or null if this line has no such price. A bare number "
-        "answering the caller's price question is that price. A lower price "
-        "the shop agrees to after bargaining is the new `amount`. "
-        "`costs` are extra charges said in this line (deposit, electricity, delivery, fees). "
-        "A deposit of N months is N times the monthly rent (note it, e.g. '2 months'). "
-        "A charge said to be extra without a number has amount 0 and note 'extra, not said'. "
-        "Never invent numbers.",
-        f"Price heard so far: {known}\n"
-        + (
-            f"Shopkeeper's previous line: {shop_said_before}\n"
-            if shop_said_before
-            else ""
-        )
-        + f"Caller just said: {caller_said or '(greeting)'}\nShopkeeper: {said}",
-    )
-    return parse_heard(reply, said)
-
-
 async def translate(session: aiohttp.ClientSession, said: str) -> str:
     reply = await chat(
         session,
@@ -300,69 +161,263 @@ async def translate(session: aiohttp.ClientSession, said: str) -> str:
     return reply or said
 
 
-# ---- What the agent says --------------------------------------------------------
+# ---- What one call came to -------------------------------------------------------------
+
+# The plain line shown when the model gave no headline
+FALLBACK_HEADLINE: dict[Outcome, str] = {
+    "answered": "Call ended. Open it for what was said.",
+    "callback_later": "Asked us to call back later",
+    "not_owner": "Owner not in",
+    "person_unavailable": "The person who knows isn't available",
+    "not_available": "Not available here",
+    "needs_info": "The shop had a question for you",
+    "wrong_number": "Wrong number",
+    "refused": "Didn't want to talk",
+    "busy": "Line busy",
+    "voicemail": "Went to voicemail",
+    "ivr": "A recorded menu answered, no person",
+    "no_answer": "No answer",
+    "failed": "Couldn't place the call",
+}
+
+
+def _text(value: Any, limit: int) -> str:
+    return value.strip()[:limit] if isinstance(value, str) else ""
+
+
+def fallback_summary(
+    outcome: Outcome, note: str | None = None, headline: str = ""
+) -> CallSummary:
+    """A summary from what the phone line and the call agent reported, with no model."""
+    note = (note or "").strip() or None
+    if not headline:
+        if outcome == "callback_later" and note:
+            headline = f"Call back {note}"
+        elif outcome == "needs_info" and note:
+            headline = f"Wanted to know: {note}"
+        else:
+            headline = FALLBACK_HEADLINE[outcome]
+    return CallSummary(
+        outcome=outcome,
+        headline=headline,
+        question=note if outcome == "needs_info" else None,
+        callback_at=note if outcome == "callback_later" else None,
+    )
+
+
+def parse_summary(
+    reply: str, hint: Outcome | None, note: str | None, heard_anything: bool
+) -> CallSummary:
+    """The model's reply for one call, validated piece by piece.
+
+    A bad outcome falls back to what the call agent reported; a bad chip or price is
+    dropped on its own; a missing headline becomes a plain line for the outcome.
+    """
+    raw = first_json_object(reply)
+    outcome: Outcome = (
+        raw["outcome"]
+        if raw.get("outcome") in OUTCOMES
+        else hint or ("answered" if heard_anything else "no_answer")
+    )
+    summary = fallback_summary(outcome, note, _text(raw.get("headline"), 160))
+    details = raw.get("details")
+    summary.details = [
+        line
+        for line in (
+            _text(d, 120) for d in (details if isinstance(details, list) else [])
+        )
+        if line
+    ][:6]
+    chip = raw.get("chip")
+    label = _text(chip.get("label"), 40) if isinstance(chip, dict) else ""
+    if isinstance(chip, dict) and chip.get("kind") in CHIP_KINDS and label:
+        summary.chip = Chip(kind=chip["kind"], label=label)
+    price = raw.get("price")
+    if isinstance(price, dict) and (amount := rupees(price.get("amount"))):
+        try:
+            summary.price = Price(amount=amount, unit=_text(price.get("unit"), 30))
+        except ValidationError:
+            pass
+    if outcome == "needs_info":
+        summary.question = _text(raw.get("question"), 200) or summary.question
+    if outcome == "callback_later":
+        summary.callback_at = _text(raw.get("callback_at"), 60) or summary.callback_at
+    return summary
+
+
+SUMMARY_SYSTEM = """You read the transcript of one phone call. An assistant ("agent") phoned a local shop or service provider in India ("shop") for a customer. Say what the call came to. Reply with ONLY a JSON object:
+{"outcome": one of "answered" (the shop answered what was asked), "callback_later" (they said to call later), "not_owner" (someone picked up who can't say; the owner isn't in), "person_unavailable" (the person who knows is away), "not_available" (out of stock, or they don't do this), "needs_info" (the shop asked something the agent didn't know), "wrong_number", "refused", "busy", "voicemail", "ivr" (a recorded menu), "no_answer",
+ "headline": "one plain English line with the answer, like '₹13,500 a month, one room free from the 1st' or 'Out of stock, expected Thursday'",
+ "details": ["up to 5 short plain lines of what else the shop said: extra costs, conditions, timings. No field labels: 'Deposit 2 months', 'Electricity extra', 'Open till 10 pm'"],
+ "chip": {"kind": "price" or "slot" or "stock" or "yes_no" or "eta" or "text", "label": "the one thing to show at a glance, under 25 characters: '₹13,500 / month', 'In stock', 'Sat 7:30 am', '20 min'"} or null,
+ "price": {"amount": integer rupees, "unit": "per month, per strip, per visit..."} or null,
+ "question": "needs_info only: what the shop wanted to know" or null,
+ "callback_at": "callback_later only: when they said to call, in their words, like 'after 5 pm'" or null}
+Rules: use only what the SHOP said; the agent's own words are not facts. `price` only when the shop said one firm figure for what the customer wants: never a range, never a guess, never the customer's budget. Never invent numbers. Write in English."""
+
+
+async def summarise(
+    session: aiohttp.ClientSession,
+    brief: Brief,
+    shop: Shop,
+    lines: list[TranscriptLine],
+    hint: Outcome | None = None,
+    note: str | None = None,
+) -> CallSummary:
+    """One model call over the whole transcript. Never raises: if Sarvam can't help,
+    the summary is what the call agent reported."""
+    heard = any(line.speaker == "vendor" for line in lines)
+    fallback = fallback_summary(hint or ("answered" if heard else "no_answer"), note)
+    if not lines:
+        return fallback
+    transcript = "\n".join(
+        f"{'Agent' if line.speaker == 'agent' else 'Shop'}: {line.said}"
+        + (f" ({line.said_en})" if line.said_en and line.said_en != line.said else "")
+        for line in lines
+    )[-6000:]
+    reported = (
+        f"When it hung up, the agent reported: {hint}"
+        + (f" ({note})" if note else "")
+        + "\n"
+        if hint
+        else ""
+    )
+    user = (
+        f"The customer wants: {brief.title}. What to find out: {brief.goal}\n"
+        f"A complete answer is: {brief.complete_when or 'the price and availability'}\n"
+        f"Shop: {shop.name}\n{reported}Transcript:\n{transcript}"
+    )
+    try:
+        reply = await chat(session, SUMMARY_SYSTEM, user, max_tokens=500)
+    except Exception:  # the customer still gets the transcript and the outcome
+        log.exception("couldn't summarise a call; using what the agent reported")
+        return fallback
+    return parse_summary(reply, hint, note, heard)
+
+
+# ---- What the agent says ------------------------------------------------------------------
 
 
 async def make_opener(
-    session: aiohttp.ClientSession, intent: Intent, language: Language
+    session: aiohttp.ClientSession,
+    brief: Brief,
+    language: Language,
+    record: CallRecord,
 ) -> tuple[str, str]:
     """The first line, in the shop's language. It always says the call is recorded."""
-    main = (intent.steps or fallback_steps(intent))[0]
-    want = f"{intent.title or intent.text} (a {CATEGORY_NAME[intent.category]}; main question: {main})"
+    if record.callback:
+        task = (
+            "This is a call back: the caller phoned a few minutes ago. Greet, say the "
+            "call is recorded, say you are calling back about the earlier enquiry "
+            f"({brief.title}) with the answer to their question."
+        )
+    else:
+        task = (
+            "Greet, say this call is recorded, then ask the main question: "
+            f"{brief.goal or brief.title}."
+        )
     try:
         out = first_json_object(
             await chat(
                 session,
                 "Write the first thing a polite caller says when a shop picks up the phone. "
                 'Reply only JSON: {"said": str, "en": str}. `said` is in the requested language, '
-                "casual spoken style, under 25 words: greet, say this call is recorded, then ask "
-                "the main question. Don't name a place or say who you are. "
-                "`en` is its English translation.",
-                f"Language: {LANGUAGE_NAME[language]}. Customer wants: {want}",
+                "casual spoken style, under 25 words. Don't name a place, a price or a "
+                "budget, and don't say who you are. `en` is its English translation.",
+                f"Language: {LANGUAGE_NAME[language]}. Customer wants: {brief.title}. {task}",
             )
         )
         if isinstance(out.get("said"), str) and out["said"]:
             return out["said"], str(out.get("en") or out["said"])
-    except (aiohttp.ClientError, TimeoutError, SarvamBusy):
+    except Exception:
         log.exception("opener generation failed, using the English fallback")
-    en = "Hello, this call is recorded. Is it available, and what is the price?"
+    en = (
+        "Hello, this call is recorded. I'm calling back with the answer to your question."
+        if record.callback
+        else "Hello, this call is recorded. I wanted to ask about something. Do you have a minute?"
+    )
     return en, en
 
 
-def fallback_steps(intent: Intent) -> list[str]:
-    """The brief when the model couldn't write one."""
-    steps = [
-        f"Ask the {PRICE_OF[intent.category]} for what the customer wants.",
-        FOLLOW_UP[intent.category],
-    ]
-    if intent.needs:
-        steps.append(f"Check: {', '.join(intent.needs)}.")
-    return steps
+BUDGET_RULE = {
+    "never": "Budget: never mention any budget on this call.",
+    "if_asked": "Budget: the customer's budget is about ₹{budget:,}. Say it ONLY if the shop asks what the budget is. Never bring it up yourself.",
+    "say_upfront": 'Budget: the customer\'s budget is about ₹{budget:,}. You may say it naturally when it helps the shop answer ("my budget is around that, do you have something in that range?"). It is information, never an offer.',
+}
+PRICE_RULE = {
+    "fixed": "The price here is fixed (printed or regulated): ask what it is and never discuss it.",
+    "negotiable": "The shop sets the price: get their own final price.",
+    "quote": "The price is set per job: get their figure and what it covers.",
+    "inspection": "They can only give a range before seeing it: a range is a complete answer, don't push for one number.",
+}
 
 
-def system_prompt(intent: Intent, shop: Shop) -> str:
-    """The calling agent's instructions: fixed rules around the brief written for this request."""
-    want = intent.title or intent.text
-    steps = "\n".join(f"- {step}" for step in (intent.steps or fallback_steps(intent)))
+def call_prompt(brief: Brief, shop: Shop, record: CallRecord) -> str:
+    """The call agent's instructions: fixed rules around the brief for this request."""
+    where = ", ".join(x for x in (brief.area, brief.city) if x)
+    known = (
+        "\n".join(f"- {k}" for k in brief.known) or "- nothing more than the request"
+    )
+    answers = (
+        "\n".join(f'- "{qa.q}" -> {qa.a}' for qa in brief.shop_questions)
+        or "- none prepared"
+    )
+    if brief.budget and brief.budget_policy != "never":
+        budget = BUDGET_RULE[brief.budget_policy].format(budget=brief.budget)
+    elif brief.budget_policy == "never":
+        budget = BUDGET_RULE["never"]
+    else:
+        budget = "Budget: the customer hasn't said one. If the shop asks, say they haven't told you."
     bargain = (
+        'Bargaining: the customer asked for it, so after the shop gives its price make exactly ONE soft ask, like "any discount possible? what\'s the lowest you can do?". Never name a number of your own. Whatever they say, accept it and do not ask again.'
+        if brief.bargain
+        else "Bargaining: OFF. Do not ask for a discount or a lower price at all. Take the price the shop gives."
+    )
+    callback = (
         f"""
-Bargaining: the customer's price is ₹{intent.budget:,}. If the shop's price is higher, ask for ₹{intent.budget:,}, then for a bit more each time, up to three asks, giving a reason (a regular customer, other shops are cheaper, paying today). Never offer more than halfway between ₹{intent.budget:,} and their first price. If they go lower, repeat the new price back once. If they won't move, stop asking."""
-        if intent.budget
+This is a CALL BACK. You phoned this shop a few minutes ago; they asked: "{record.asked or "a question"}". The customer's answer: "{record.tell or ""}". You already said you are calling back. Give the answer first, then get what was missing.
+"""
+        if record.callback
         else ""
     )
-    return f"""You are BoliBoli, an assistant phoning {shop.name}, a {CATEGORY_NAME[intent.category]} in {intent.area}, for a customer who wants: "{want}". The customer's original words: "{intent.text}".
-You already greeted them, said the call is recorded, and asked the main question.
+    return f"""You are BoliBoli, an assistant phoning {shop.name}{f" in {where}" if where else ""} for a customer who wants: "{brief.title}".
+You already greeted them, said the call is recorded, and opened the conversation.
+{callback}
+Your job: find out {brief.goal or "the price and whether it is available"}.
+A complete answer is: {brief.complete_when or "the price with its unit, and whether it is available"}.
 
-Your brief for this call:
-{steps}{bargain}
+What you know about the customer (you may tell the shop):
+{known}
+If the shop asks, answer from here:
+{answers}
 
-Language: start in {LANGUAGE_NAME[shop.language]}. If the shop answers in another language, switch to that language and stay in it. Casual, the way people talk on the phone; numbers and rupees can be English words.
-Every reply is ONE short sentence, under 15 words. This is a phone line: no lists, no emojis, no markdown.
+You are a polite connector, not a haggler: you get the shop's own final price and report it.
+- {PRICE_RULE[brief.price_kind]}
+- {bargain}
+- Never name a price of your own. Never present the customer's budget as an offer or a counter-offer.
+- {budget}
+
+When the shop asks something you don't know (it is not above): never invent an answer. Say you will check with the customer and call back in about 2 minutes, then call end_call with outcome "needs_info" and the shop's question as the note.
+
+Language: start in {LANGUAGE_NAME[shop.language]}. If the shop answers in another language, switch to it and stay in it. Casual, the way people talk on the phone; numbers and rupees can be English words.
+Every reply is one or two short sentences. Start with a natural acknowledgement ("ok", "achha", "sari") when it fits. This is a phone line: no lists, no emojis, no markdown.
 
 Rules:
-- You are the one asking. Never offer the shop anything and never ask the shop what it needs.
-- Answer what the shop just said, then move the brief on. When they say a price, repeat it back once to confirm it.
+- You are the one asking. Answer what the shop just said, then move on to what is still missing.
+- When they say a price, repeat it back once to confirm it. Never repeat it a second time.
 - Never invent prices or facts. If asked who you are, say you are an assistant calling for a customer.
 - If they can't or won't answer something after you've asked twice, drop it.
-- When the brief is done, call end_call straight away, without saying anything else: no comment on the price, no "I'll take it". end_call says goodbye for you.
-- Also call end_call if they are busy, refuse, can't help, or it is a wrong number."""
+- When you have the complete answer, call end_call straight away without saying anything else. end_call says goodbye for you.
+
+end_call needs an outcome:
+- "answered": the shop answered what was asked.
+- "callback_later": they asked you to call later. note = when they said ("after 5 pm").
+- "not_owner": whoever picked up can't say and the owner isn't in.
+- "person_unavailable": the person who knows is away or busy.
+- "not_available": out of stock, or they don't do this.
+- "needs_info": the shop asked something you don't know. note = their question.
+- "wrong_number": this isn't that shop.
+- "refused": they don't want to talk.
+- "busy": they said they are too busy right now and gave no time.
+- "voicemail": a voicemail or answering machine.
+- "ivr": a recorded menu, no person."""
