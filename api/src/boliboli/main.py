@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, TypeAdapter
 
 from . import discovery, phone, sarvam
+from .limits import TokenBuckets, visitor
 from .models import (
     Language,
     Message,
@@ -19,7 +20,7 @@ from .models import (
 )
 from .settings import settings
 from .store import Store
-from .threads import Busy, Runner
+from .threads import Busy, Full, Runner
 
 CLIPS = settings.data_dir / "clips"  # one WAV per call
 CLIPS.mkdir(parents=True, exist_ok=True)
@@ -35,6 +36,12 @@ store = Store(
 )
 runner = Runner(store, discovery.MapsFinder(store), phone.PhoneDialer())
 KEYS_NOT_SET = "API keys not set"
+BUSY_NOW = "BoliBoli is on the phone for other people right now. Try again in a minute."
+TOO_MANY = (
+    "That's a lot of requests from you in a short time. Try again in a few minutes."
+)
+# New chats per visitor: five at once, then one more every two minutes
+new_chats = TokenBuckets(capacity=5, refill_seconds=120)
 
 
 @asynccontextmanager
@@ -123,13 +130,18 @@ def _need_keys() -> None:
 
 
 @app.post("/api/threads")
-async def create_thread(body: ThreadCreate) -> ThreadCreated:
+async def create_thread(body: ThreadCreate, request: Request) -> ThreadCreated:
     """Starts a conversation with its first message. Follow it on /ws/threads/{id}."""
     text = body.text.strip()
     if not text:
         raise HTTPException(400, "Say or type what you need")
     _need_keys()
-    return ThreadCreated(thread_id=runner.start(text).id)
+    if not new_chats.take(visitor(request)):
+        raise HTTPException(429, TOO_MANY)
+    try:
+        return ThreadCreated(thread_id=runner.start(text).id)
+    except Full as e:
+        raise HTTPException(429, BUSY_NOW) from e
 
 
 @app.post("/api/threads/{thread_id}/messages")
@@ -146,6 +158,8 @@ async def post_message(thread_id: str, body: Message) -> Posted:
         runner.post(thread, text)
     except Busy as e:
         raise HTTPException(409, "Still working on your last message") from e
+    except Full as e:
+        raise HTTPException(429, BUSY_NOW) from e
     return Posted()
 
 

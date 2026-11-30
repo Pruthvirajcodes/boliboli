@@ -4,10 +4,30 @@ import type { Health, ThreadEvent } from "./types";
  * 503: the API has no keys, so it can't phone anyone). */
 export class ApiError extends Error {
   status: number;
-  constructor(path: string, status: number) {
+  /** The server's own sentence for the person, when it sent one. */
+  detail: string | null;
+  constructor(path: string, status: number, detail: string | null = null) {
     super(`${path} failed with ${status}`);
     this.status = status;
+    this.detail = detail;
   }
+}
+
+/** The API's `{"detail": "..."}` on a refusal, if that is what came back. */
+async function detailOf(res: Response) {
+  try {
+    const body = (await res.json()) as { detail?: unknown };
+    return typeof body.detail === "string" ? body.detail : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What to say when the API is turning requests away (429): its own friendly words. */
+export function tooBusy(e: unknown) {
+  return e instanceof ApiError && e.status === 429
+    ? (e.detail ?? "boliboli is busy right now. Try again in a minute.")
+    : null;
 }
 
 async function json<T>(path: string, body?: unknown): Promise<T> {
@@ -16,7 +36,7 @@ async function json<T>(path: string, body?: unknown): Promise<T> {
     headers: { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!res.ok) throw new ApiError(path, res.status);
+  if (!res.ok) throw new ApiError(path, res.status, await detailOf(res));
   return res.json() as Promise<T>;
 }
 

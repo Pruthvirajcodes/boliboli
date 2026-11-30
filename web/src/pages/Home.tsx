@@ -5,7 +5,7 @@ import { useLocation } from "wouter";
 import { AskAnything } from "../components/AskAnything";
 import { MicButton } from "../components/MicButton";
 import { TopBar } from "../components/TopBar";
-import { api, KEYS_NOT_SET, keysMissing } from "../lib/api";
+import { api, KEYS_NOT_SET, keysMissing, tooBusy } from "../lib/api";
 import { pulseFrom, setActive } from "../lib/pulse";
 import { useSpeech } from "../lib/speech";
 
@@ -93,7 +93,7 @@ export function Home() {
         setError(
           keysMissing(e)
             ? KEYS_NOT_SET
-            : "Couldn't reach boliboli. Check the API is running, then try again.",
+            : (tooBusy(e) ?? "Couldn't reach boliboli. Check the API is running, then try again."),
         );
         setRequest(null);
       }

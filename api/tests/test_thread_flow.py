@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from boliboli import main, master, threads
+from boliboli.limits import TokenBuckets
 from boliboli.models import (
     Answer,
     Brief,
@@ -128,6 +129,8 @@ def client(monkeypatch: pytest.MonkeyPatch, phone: Phone) -> Iterator[TestClient
     ):
         monkeypatch.setattr(settings, key, "x")
     monkeypatch.setattr(settings, "calls_per_round", 2)
+    monkeypatch.setattr(settings, "max_running_turns", 2)
+    monkeypatch.setattr(main, "new_chats", TokenBuckets(capacity=5, refill_seconds=120))
     fake = Master()
     for name in ("read", "decide", "answer"):
         monkeypatch.setattr(threads.master, name, getattr(fake, name))
@@ -270,3 +273,39 @@ def test_stop_ends_the_running_turn(client: TestClient, phone: Phone) -> None:
     assert of(rest, "answer") == []
     assert client.post("/api/threads/nope/stop").status_code == 404
     assert client.post(f"/api/threads/{thread_id}/stop").status_code == 200  # no-op
+
+
+def test_when_every_line_is_busy_a_new_request_is_turned_away_kindly(
+    client: TestClient, phone: Phone
+) -> None:
+    phone.hold = asyncio.Event()
+    ids = [
+        client.post("/api/threads", json={"text": ASK}).json()["thread_id"]
+        for _ in "ab"
+    ]
+    for thread_id in ids:  # answer the question, so both are on the phone
+        with client.websocket_connect(f"/ws/threads/{thread_id}") as ws:
+            until_done(ws, 1)
+            client.post(f"/api/threads/{thread_id}/messages", json={"text": "two"})
+            while ws.receive_json()["type"] != "call_connected":
+                pass
+    r = client.post("/api/threads", json={"text": ASK})
+    assert r.status_code == 429 and "Try again in a minute" in r.json()["detail"]
+    assert len(main.runner.threads) == 2
+
+
+def test_one_visitor_cannot_start_chat_after_chat(client: TestClient) -> None:
+    def ask(address: str) -> int:
+        headers = {"x-forwarded-for": address}
+        r = client.post("/api/threads", json={"text": ASK}, headers=headers)
+        if r.status_code == 200:  # let its first turn (a question) finish
+            with client.websocket_connect(f"/ws/threads/{r.json()['thread_id']}") as ws:
+                until_done(ws, 1)
+        return r.status_code
+
+    assert [ask("203.0.113.9") for _ in range(6)] == [200] * 5 + [429]
+    assert ask("198.51.100.4") == 200  # another visitor is not affected
+    r = client.post(
+        "/api/threads", json={"text": ASK}, headers={"x-forwarded-for": "203.0.113.9"}
+    )
+    assert "few minutes" in r.json()["detail"]

@@ -1,6 +1,6 @@
 import { ArrowUp, Keyboard, Mic, Square, X } from "lucide-react";
 import { useCallback, useState } from "react";
-import { api, ApiError, KEYS_NOT_SET, keysMissing } from "../lib/api";
+import { api, ApiError, KEYS_NOT_SET, keysMissing, tooBusy } from "../lib/api";
 import { useSpeech } from "../lib/speech";
 
 function Bars() {
@@ -67,7 +67,7 @@ export function Composer({
               ? "Still working on your last message."
               : code === 404
                 ? "This chat has ended. Start a new one."
-                : "Couldn't send that. Try again.",
+                : (tooBusy(e) ?? "Couldn't send that. Try again."),
         );
       } finally {
         setSending(false);

@@ -125,6 +125,10 @@ class Busy(Exception):
     """A turn is still running on this thread."""
 
 
+class Full(Exception):
+    """As many turns are running as the app allows."""
+
+
 class Runner:
     """Runs each customer message as a turn of the master agent."""
 
@@ -133,7 +137,12 @@ class Runner:
         self.threads: dict[str, Thread] = {}
         self._tasks: set[asyncio.Task[None]] = set()
 
+    def running(self) -> int:
+        return sum(1 for task in self._tasks if not task.done())
+
     def start(self, text: str) -> Thread:
+        if self.running() >= settings.max_running_turns:
+            raise Full  # before a thread exists that would never get a turn
         thread = Thread()
         self.threads[thread.id] = thread
         self.post(thread, text)
@@ -142,6 +151,8 @@ class Runner:
     def post(self, thread: Thread, text: str) -> None:
         if thread.busy:
             raise Busy(thread.id)
+        if self.running() >= settings.max_running_turns:
+            raise Full
         thread.busy = True  # before the task starts, so a second message is refused
         if thread.unwatched_since is not None:
             thread.unwatched_since = time.monotonic()  # a moment to open the page

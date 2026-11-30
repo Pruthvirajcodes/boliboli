@@ -505,3 +505,30 @@ async def test_shutdown_stops_every_turn_and_waits_for_the_hang_ups(
     await runner.shutdown()
     assert len(phone.hung_up) == 6 and not one.busy and not two.busy
     await runner.shutdown()  # nothing left: a no-op
+
+
+@pytest.mark.anyio
+async def test_only_so_many_turns_run_at_once(
+    runner: Runner, phone: Phone, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "max_running_turns", 2)
+    use(monkeypatch, Master([call(brief=brief(f"item {i}")) for i in range(4)]))
+    phone.hold = asyncio.Event()
+    one, two = runner.start("dolo"), runner.start("crocin")
+    with pytest.raises(threads.Full):
+        runner.start("a third request")
+    assert list(runner.threads) == [one.id, two.id]  # no thread was made for it
+
+    phone.hold.set()  # the calls finish
+    assert one.task is not None and two.task is not None
+    await asyncio.gather(one.task, two.task)
+    three = runner.start("a third request")
+    assert three.task is not None
+    await three.task
+    # A follow-up in an old thread counts too
+    phone.hold = asyncio.Event()
+    runner.start("x"), runner.post(one, "try other shops")
+    with pytest.raises(threads.Full):
+        runner.post(two, "try other shops")
+    assert not two.busy
+    await runner.shutdown()

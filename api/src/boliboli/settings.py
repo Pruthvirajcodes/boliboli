@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     test_shops: str = ""
     # Shops phoned at once; the master agent reads the answers between rounds
     calls_per_round: int = 3
+    # Requests being worked on at once, across all visitors. Each one holds a few
+    # phone lines, so this is what keeps the phone bill bounded.
+    max_running_turns: int = 2
     # Skip a number asked the same question within this many hours (0 while testing)
     ask_cooldown_hours: float = 24
 

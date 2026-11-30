@@ -1,3 +1,12 @@
+{
+	servers {
+		# Behind a tunnel or another proxy on a private address, believe its
+		# X-Forwarded-For, so the API's per-visitor limit sees the real visitor.
+		# A visitor connecting directly is not on a private address and is not believed.
+		trusted_proxies static private_ranges
+	}
+}
+
 # One port for everything: the PWA, plus the API, live events and clips behind it.
 :3000 {
 	encode zstd gzip
