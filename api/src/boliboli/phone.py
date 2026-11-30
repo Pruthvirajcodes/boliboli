@@ -11,6 +11,7 @@ it is handed and nothing else.
 
 import asyncio
 import logging
+import secrets
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -71,6 +72,9 @@ class LiveCall:
     shop: Shop
     opener: tuple[str, str]
     session: aiohttp.ClientSession
+    # A secret in this call's webhook and audio URLs. Only Plivo is given it, so a
+    # stranger who guesses a call id can't answer, end or listen in on the call.
+    nonce: str = field(default_factory=lambda: secrets.token_urlsafe(16))
     # Set by pipeline.run_call while the audio is connected
     stop: Callable[[], Awaitable[None]] | None = None
     # Plivo's id for our request to place the call: all we have until it is answered
@@ -145,9 +149,9 @@ class LiveCall:
         body = {
             "from": settings.plivo_from_number,
             "to": self.shop.phone,
-            "answer_url": f"{base}/api/telephony/answer/{self.call_id}",
+            "answer_url": f"{base}/api/telephony/answer/{self.call_id}/{self.nonce}",
             "answer_method": "POST",
-            "hangup_url": f"{base}/api/telephony/hangup/{self.call_id}",
+            "hangup_url": f"{base}/api/telephony/hangup/{self.call_id}/{self.nonce}",
             "hangup_method": "POST",
             "ring_timeout": RING_SECONDS,
             "time_limit": 180,  # Plivo's own cap, above the pipeline's
@@ -360,38 +364,48 @@ router = APIRouter(include_in_schema=False)
 HANGUP_XML = '<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>'
 
 
-def answer_xml(call_id: str) -> str:
+def known_call(call_id: str, nonce: str) -> "LiveCall | None":
+    """The call a webhook or audio stream is for, if it carries that call's secret."""
     call = CALLS.get(call_id)
-    if call is None or call.finished or call.connected:
+    if call is None or not secrets.compare_digest(call.nonce, nonce):
+        return None
+    return call
+
+
+def answer_xml(call: "LiveCall") -> str:
+    if call.finished or call.connected:
         return HANGUP_XML  # never leave a stranger on a silent line
     host = urlparse(settings.public_url).netloc
     return (
         '<?xml version="1.0" encoding="UTF-8"?><Response>'
         '<Stream bidirectional="true" keepCallAlive="true" '
         'contentType="audio/x-mulaw;rate=8000" streamTimeout="600">'
-        f"wss://{host}/ws/telephony/{call_id}</Stream></Response>"
+        f"wss://{host}/ws/telephony/{call.call_id}/{call.nonce}</Stream></Response>"
     )
 
 
-@router.post("/api/telephony/answer/{call_id}")
-def telephony_answer(call_id: str) -> Response:
-    return Response(answer_xml(call_id), media_type="application/xml")
+@router.post("/api/telephony/answer/{call_id}/{nonce}")
+def telephony_answer(call_id: str, nonce: str) -> Response:
+    call = known_call(call_id, nonce)
+    if call is None:
+        return Response(status_code=404)  # Plivo hangs up a call it can't get XML for
+    return Response(answer_xml(call), media_type="application/xml")
 
 
-@router.post("/api/telephony/hangup/{call_id}")
-async def telephony_hangup(call_id: str, request: Request) -> Response:
-    if call := CALLS.get(call_id):
-        form = parse_qs((await request.body()).decode())
-        call.hung_up(
-            (form.get("HangupCauseName") or form.get("HangupCause") or [""])[0]
-        )
+@router.post("/api/telephony/hangup/{call_id}/{nonce}")
+async def telephony_hangup(call_id: str, nonce: str, request: Request) -> Response:
+    call = known_call(call_id, nonce)
+    if call is None:
+        return Response(status_code=404)
+    form = parse_qs((await request.body()).decode())
+    call.hung_up((form.get("HangupCauseName") or form.get("HangupCause") or [""])[0])
     return Response(status_code=204)
 
 
-@router.websocket("/ws/telephony/{call_id}")
-async def telephony_stream(ws: WebSocket, call_id: str) -> None:
+@router.websocket("/ws/telephony/{call_id}/{nonce}")
+async def telephony_stream(ws: WebSocket, call_id: str, nonce: str) -> None:
     await ws.accept()
-    call = CALLS.get(call_id)
+    call = known_call(call_id, nonce)
     if call is None or call.finished or call.connected:
         await ws.close()
         return

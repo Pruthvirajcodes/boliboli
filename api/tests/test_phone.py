@@ -8,6 +8,7 @@ import aiohttp
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from boliboli import phone, sarvam
 from boliboli.models import (
@@ -143,19 +144,37 @@ async def test_webhooks(monkeypatch: pytest.MonkeyPatch) -> None:
     call = live_call(thread)
     app = FastAPI()
     app.include_router(phone.router)
+    form = {"content-type": "application/x-www-form-urlencoded"}
+    busy = "HangupCauseName=Busy+Line&CallUUID=x"
     with TestClient(app) as client:
-        assert "<Hangup/>" in client.post("/api/telephony/answer/nope").text
-        xml = client.post(f"/api/telephony/answer/{call.call_id}").text
+        # Without this call's secret, nothing answers: not a guess, not the old URLs
+        for path in (
+            "/api/telephony/answer/nope/x",
+            f"/api/telephony/answer/{call.call_id}/wrong",
+            f"/api/telephony/answer/{call.call_id}",
+        ):
+            assert client.post(path).status_code == 404
+        wrong = f"/api/telephony/hangup/{call.call_id}/wrong"
+        r = client.post(wrong, content=busy, headers=form)
+        assert r.status_code == 404 and of(thread, CallEnded) == []
+        with (
+            client.websocket_connect(f"/ws/telephony/{call.call_id}/wrong") as ws,
+            pytest.raises(WebSocketDisconnect),
+        ):
+            ws.receive_text()
+        assert not call.connected
+
+        xml = client.post(f"/api/telephony/answer/{call.call_id}/{call.nonce}").text
         assert (
-            f"wss://boli.example/ws/telephony/{call.call_id}" in xml
+            f"wss://boli.example/ws/telephony/{call.call_id}/{call.nonce}" in xml
             and 'bidirectional="true"' in xml
         )
-        r = client.post(
-            f"/api/telephony/hangup/{call.call_id}",
-            content="HangupCauseName=Busy+Line&CallUUID=x",
-            headers={"content-type": "application/x-www-form-urlencoded"},
-        )
+        right = f"/api/telephony/hangup/{call.call_id}/{call.nonce}"
+        r = client.post(right, content=busy, headers=form)
         assert r.status_code == 204
+        # A call that is over gets a hang-up, never a silent line
+        again = client.post(f"/api/telephony/answer/{call.call_id}/{call.nonce}")
+        assert "<Hangup/>" in again.text
     assert [(e.outcome, e.reason) for e in of(thread, CallEnded)] == [
         ("busy", "Line busy")
     ]
@@ -339,6 +358,7 @@ async def test_a_call_that_is_still_ringing_can_be_cancelled(
     call.session = cast(aiohttp.ClientSession, plivo)
     await call.place()
     assert call.request_uuid == "req-1" and call.plivo_uuid is None
+    assert len(call.nonce) >= 16 and call.nonce != live_call(Thread()).nonce
 
     await call.hang_up_line()  # nobody has picked up: cancel the request
     assert plivo.deleted == ["https://api.plivo.com/v1/Account/ACCT/Request/req-1/"]
