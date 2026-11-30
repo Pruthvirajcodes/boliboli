@@ -237,6 +237,71 @@ class TurnDone(BaseModel):
     waiting: bool = False
 
 
+# ---- What the master agent hands the call agent (never sent to the app) -----------
+
+
+class QA(BaseModel):
+    """Something the shop will likely ask, with the answer the agent may give."""
+
+    q: str
+    a: str
+
+
+class Brief(BaseModel):
+    """The call agent's brief for one request, written by the master agent."""
+
+    # "Single room PG in HSR Layout under ₹14,000"
+    title: str
+    # The thing itself, normalised, for reusing earlier answers: "single room pg"
+    item: str
+    # Who to phone, as typed into Google Maps: "PG", "pharmacy"
+    call: str
+    area: str = ""
+    city: str
+    # The one thing to find out
+    goal: str
+    # Facts about the customer the agent may tell the shop
+    known: list[str] = []
+    shop_questions: list[QA] = []
+    budget: int | None = None
+    # never: don't mention it. if_asked: only when the shop asks. say_upfront: it helps
+    # the shop answer ("around 14k, anything in that range?").
+    budget_policy: Literal["never", "if_asked", "say_upfront"] = "if_asked"
+    # Only when the customer explicitly asked us to bargain: ONE soft ask, no number
+    bargain: bool = False
+    # What counts as a complete answer
+    complete_when: str = ""
+    price_kind: Literal["fixed", "negotiable", "quote", "inspection"] = "negotiable"
+    # How long an answer stays worth reusing
+    reuse_hours: int = 168
+    # The playbook scenario this came from
+    scenario: str = ""
+    emphasis: list[str] = []
+
+
+class TranscriptLine(BaseModel):
+    speaker: Speaker
+    said: str
+    said_en: str
+
+
+class CallRecord(BaseModel):
+    """One call the master agent placed, and what came of it."""
+
+    call_id: str
+    shop: Shop
+    turn: int
+    round: int
+    callback: bool = False
+    # callback: what the shop asked last time, and the answer to give now
+    asked: str | None = None
+    tell: str | None = None
+    lines: list[TranscriptLine] = []
+    summary: CallSummary | None = None
+    recording_url: str | None = None
+    seconds: int | None = None
+
+
 # ---- Live events of the old search flow, streamed over /ws/searches/{search_id} ----
 
 

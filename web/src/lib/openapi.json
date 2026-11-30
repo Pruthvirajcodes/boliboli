@@ -172,6 +172,83 @@
     }
    }
   },
+  "/api/threads/schema": {
+   "get": {
+    "summary": "Thread Event Schema",
+    "description": "Never called by the app. Exposes the thread event types in OpenAPI for codegen.",
+    "operationId": "thread_event_schema_api_threads_schema_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "oneOf": [
+           {
+            "$ref": "#/components/schemas/UserSaid"
+           },
+           {
+            "$ref": "#/components/schemas/Understood"
+           },
+           {
+            "$ref": "#/components/schemas/MasterSaid"
+           },
+           {
+            "$ref": "#/components/schemas/RoundStarted"
+           },
+           {
+            "$ref": "#/components/schemas/CallStarted"
+           },
+           {
+            "$ref": "#/components/schemas/CallConnected"
+           },
+           {
+            "$ref": "#/components/schemas/CallLine"
+           },
+           {
+            "$ref": "#/components/schemas/CallEnded"
+           },
+           {
+            "$ref": "#/components/schemas/CallSummarised"
+           },
+           {
+            "$ref": "#/components/schemas/CachedResult"
+           },
+           {
+            "$ref": "#/components/schemas/Answer"
+           },
+           {
+            "$ref": "#/components/schemas/TurnDone"
+           }
+          ],
+          "discriminator": {
+           "propertyName": "type",
+           "mapping": {
+            "user": "#/components/schemas/UserSaid",
+            "understood": "#/components/schemas/Understood",
+            "master": "#/components/schemas/MasterSaid",
+            "round_started": "#/components/schemas/RoundStarted",
+            "call_started": "#/components/schemas/CallStarted",
+            "call_connected": "#/components/schemas/CallConnected",
+            "line": "#/components/schemas/CallLine",
+            "call_ended": "#/components/schemas/CallEnded",
+            "call_summary": "#/components/schemas/CallSummarised",
+            "cached_result": "#/components/schemas/CachedResult",
+            "answer": "#/components/schemas/Answer",
+            "done": "#/components/schemas/TurnDone"
+           }
+          }
+         },
+         "type": "array",
+         "title": "Response Thread Event Schema Api Threads Schema Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/sim/reset": {
    "post": {
     "summary": "Sim Reset",
@@ -193,6 +270,196 @@
  },
  "components": {
   "schemas": {
+   "Answer": {
+    "properties": {
+     "type": {
+      "type": "string",
+      "const": "answer",
+      "title": "Type",
+      "default": "answer"
+     },
+     "turn": {
+      "type": "integer",
+      "title": "Turn"
+     },
+     "lead": {
+      "type": "string",
+      "title": "Lead"
+     },
+     "recommendation": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Recommendation"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/AnswerItem"
+      },
+      "type": "array",
+      "title": "Items",
+      "default": []
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     }
+    },
+    "type": "object",
+    "required": [
+     "turn",
+     "lead"
+    ],
+    "title": "Answer",
+    "description": "The master agent's answer for a turn, arranged the way it thinks best."
+   },
+   "AnswerItem": {
+    "properties": {
+     "ref": {
+      "type": "string",
+      "title": "Ref"
+     },
+     "shop_name": {
+      "type": "string",
+      "title": "Shop Name"
+     },
+     "phone": {
+      "type": "string",
+      "title": "Phone"
+     },
+     "outcome": {
+      "type": "string",
+      "enum": [
+       "answered",
+       "callback_later",
+       "not_owner",
+       "person_unavailable",
+       "not_available",
+       "needs_info",
+       "wrong_number",
+       "refused",
+       "busy",
+       "voicemail",
+       "ivr",
+       "no_answer",
+       "failed"
+      ],
+      "title": "Outcome"
+     },
+     "headline": {
+      "type": "string",
+      "title": "Headline"
+     },
+     "lines": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Lines",
+      "default": []
+     },
+     "chip": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Chip"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object",
+    "required": [
+     "ref",
+     "shop_name",
+     "phone",
+     "outcome",
+     "headline"
+    ],
+    "title": "AnswerItem",
+    "description": "One shop in the final answer."
+   },
+   "CachedResult": {
+    "properties": {
+     "type": {
+      "type": "string",
+      "const": "cached_result",
+      "title": "Type",
+      "default": "cached_result"
+     },
+     "turn": {
+      "type": "integer",
+      "title": "Turn"
+     },
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "shop": {
+      "$ref": "#/components/schemas/Shop"
+     },
+     "summary": {
+      "$ref": "#/components/schemas/CallSummary"
+     },
+     "verified_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Verified At"
+     },
+     "recording_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Recording Url"
+     }
+    },
+    "type": "object",
+    "required": [
+     "turn",
+     "id",
+     "shop",
+     "summary",
+     "verified_at"
+    ],
+    "title": "CachedResult",
+    "description": "An answer from an earlier call to this shop, reused instead of phoning again."
+   },
+   "CallConnected": {
+    "properties": {
+     "type": {
+      "type": "string",
+      "const": "call_connected",
+      "title": "Type",
+      "default": "call_connected"
+     },
+     "call_id": {
+      "type": "string",
+      "title": "Call Id"
+     }
+    },
+    "type": "object",
+    "required": [
+     "call_id"
+    ],
+    "title": "CallConnected"
+   },
    "CallEnded": {
     "properties": {
      "type": {
@@ -215,7 +482,28 @@
        "switched_off",
        "callback"
       ],
-      "title": "Status"
+      "title": "Status",
+      "default": "done"
+     },
+     "outcome": {
+      "type": "string",
+      "enum": [
+       "answered",
+       "callback_later",
+       "not_owner",
+       "person_unavailable",
+       "not_available",
+       "needs_info",
+       "wrong_number",
+       "refused",
+       "busy",
+       "voicemail",
+       "ivr",
+       "no_answer",
+       "failed"
+      ],
+      "title": "Outcome",
+      "default": "answered"
      },
      "reason": {
       "anyOf": [
@@ -227,12 +515,33 @@
        }
       ],
       "title": "Reason"
+     },
+     "seconds": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Seconds"
+     },
+     "recording_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Recording Url"
      }
     },
     "type": "object",
     "required": [
-     "call_id",
-     "status"
+     "call_id"
     ],
     "title": "CallEnded"
    },
@@ -299,6 +608,21 @@
      },
      "shop": {
       "$ref": "#/components/schemas/Shop"
+     },
+     "turn": {
+      "type": "integer",
+      "title": "Turn",
+      "default": 0
+     },
+     "round": {
+      "type": "integer",
+      "title": "Round",
+      "default": 1
+     },
+     "callback": {
+      "type": "boolean",
+      "title": "Callback",
+      "default": false
      }
     },
     "type": "object",
@@ -307,6 +631,140 @@
      "shop"
     ],
     "title": "CallStarted"
+   },
+   "CallSummarised": {
+    "properties": {
+     "type": {
+      "type": "string",
+      "const": "call_summary",
+      "title": "Type",
+      "default": "call_summary"
+     },
+     "call_id": {
+      "type": "string",
+      "title": "Call Id"
+     },
+     "summary": {
+      "$ref": "#/components/schemas/CallSummary"
+     }
+    },
+    "type": "object",
+    "required": [
+     "call_id",
+     "summary"
+    ],
+    "title": "CallSummarised"
+   },
+   "CallSummary": {
+    "properties": {
+     "outcome": {
+      "type": "string",
+      "enum": [
+       "answered",
+       "callback_later",
+       "not_owner",
+       "person_unavailable",
+       "not_available",
+       "needs_info",
+       "wrong_number",
+       "refused",
+       "busy",
+       "voicemail",
+       "ivr",
+       "no_answer",
+       "failed"
+      ],
+      "title": "Outcome"
+     },
+     "headline": {
+      "type": "string",
+      "title": "Headline"
+     },
+     "details": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Details",
+      "default": []
+     },
+     "chip": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Chip"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "price": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Price"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "question": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Question"
+     },
+     "callback_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Callback At"
+     }
+    },
+    "type": "object",
+    "required": [
+     "outcome",
+     "headline"
+    ],
+    "title": "CallSummary",
+    "description": "What one call came to, written by the AI from the whole transcript."
+   },
+   "Chip": {
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "price",
+       "slot",
+       "stock",
+       "yes_no",
+       "eta",
+       "text"
+      ],
+      "title": "Kind"
+     },
+     "label": {
+      "type": "string",
+      "title": "Label"
+     }
+    },
+    "type": "object",
+    "required": [
+     "kind",
+     "label"
+    ],
+    "title": "Chip",
+    "description": "The one thing worth showing at a glance: \"\u20b913,500 / month\", \"In stock\", \"Sat 7:30 am\"."
    },
    "Cost": {
     "properties": {
@@ -428,6 +886,21 @@
      "transcribe": {
       "type": "boolean",
       "title": "Transcribe",
+      "default": false
+     },
+     "simulated": {
+      "type": "boolean",
+      "title": "Simulated",
+      "default": true
+     },
+     "discovery": {
+      "type": "boolean",
+      "title": "Discovery",
+      "default": false
+     },
+     "dial_real_shops": {
+      "type": "boolean",
+      "title": "Dial Real Shops",
       "default": false
      }
     },
@@ -573,6 +1046,68 @@
     ],
     "title": "IntentRequest"
    },
+   "MasterSaid": {
+    "properties": {
+     "type": {
+      "type": "string",
+      "const": "master",
+      "title": "Type",
+      "default": "master"
+     },
+     "turn": {
+      "type": "integer",
+      "title": "Turn"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "question",
+       "thinking",
+       "reply"
+      ],
+      "title": "Kind"
+     },
+     "text": {
+      "type": "string",
+      "title": "Text"
+     },
+     "questions": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Questions",
+      "default": []
+     }
+    },
+    "type": "object",
+    "required": [
+     "turn",
+     "kind",
+     "text"
+    ],
+    "title": "MasterSaid",
+    "description": "The master agent speaking in the thread.\n\nquestion: it needs something from the customer (the turn ends, waiting).\nthinking: a short honest note between steps (\"2 of 3 only open Monday. Trying 3 more.\").\nreply: an answer that needed no calls."
+   },
+   "Price": {
+    "properties": {
+     "amount": {
+      "type": "integer",
+      "title": "Amount"
+     },
+     "unit": {
+      "type": "string",
+      "title": "Unit",
+      "default": ""
+     }
+    },
+    "type": "object",
+    "required": [
+     "amount"
+    ],
+    "title": "Price",
+    "description": "A firm price the shop said, when there is one."
+   },
    "QuoteHeard": {
     "properties": {
      "type": {
@@ -595,6 +1130,58 @@
      "fact"
     ],
     "title": "QuoteHeard"
+   },
+   "Recommendation": {
+    "properties": {
+     "ref": {
+      "type": "string",
+      "title": "Ref"
+     },
+     "shop_name": {
+      "type": "string",
+      "title": "Shop Name"
+     },
+     "reason": {
+      "type": "string",
+      "title": "Reason"
+     }
+    },
+    "type": "object",
+    "required": [
+     "ref",
+     "shop_name",
+     "reason"
+    ],
+    "title": "Recommendation"
+   },
+   "RoundStarted": {
+    "properties": {
+     "type": {
+      "type": "string",
+      "const": "round_started",
+      "title": "Type",
+      "default": "round_started"
+     },
+     "turn": {
+      "type": "integer",
+      "title": "Turn"
+     },
+     "round": {
+      "type": "integer",
+      "title": "Round"
+     },
+     "calls": {
+      "type": "integer",
+      "title": "Calls"
+     }
+    },
+    "type": "object",
+    "required": [
+     "turn",
+     "round",
+     "calls"
+    ],
+    "title": "RoundStarted"
    },
    "SearchCreated": {
     "properties": {
@@ -678,6 +1265,38 @@
        "en"
       ],
       "title": "Language"
+     },
+     "source": {
+      "type": "string",
+      "enum": [
+       "sim",
+       "test",
+       "maps"
+      ],
+      "title": "Source",
+      "default": "sim"
+     },
+     "rating": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rating"
+     },
+     "address": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Address"
      }
     },
     "type": "object",
@@ -689,6 +1308,88 @@
      "language"
     ],
     "title": "Shop"
+   },
+   "TurnDone": {
+    "properties": {
+     "type": {
+      "type": "string",
+      "const": "done",
+      "title": "Type",
+      "default": "done"
+     },
+     "turn": {
+      "type": "integer",
+      "title": "Turn"
+     },
+     "waiting": {
+      "type": "boolean",
+      "title": "Waiting",
+      "default": false
+     }
+    },
+    "type": "object",
+    "required": [
+     "turn"
+    ],
+    "title": "TurnDone",
+    "description": "The master agent has finished with this message. `waiting`: it asked something."
+   },
+   "Understood": {
+    "properties": {
+     "type": {
+      "type": "string",
+      "const": "understood",
+      "title": "Type",
+      "default": "understood"
+     },
+     "turn": {
+      "type": "integer",
+      "title": "Turn"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title"
+     },
+     "emphasis": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Emphasis",
+      "default": []
+     }
+    },
+    "type": "object",
+    "required": [
+     "turn",
+     "title"
+    ],
+    "title": "Understood",
+    "description": "The request as the master agent read it."
+   },
+   "UserSaid": {
+    "properties": {
+     "type": {
+      "type": "string",
+      "const": "user",
+      "title": "Type",
+      "default": "user"
+     },
+     "turn": {
+      "type": "integer",
+      "title": "Turn"
+     },
+     "text": {
+      "type": "string",
+      "title": "Text"
+     }
+    },
+    "type": "object",
+    "required": [
+     "turn",
+     "text"
+    ],
+    "title": "UserSaid"
    },
    "ValidationError": {
     "properties": {

@@ -20,6 +20,7 @@ from .models import (
     SearchCreated,
     SearchDone,
     SearchRequest,
+    ThreadEvent,
 )
 from .settings import settings
 from .store import Store
@@ -151,6 +152,12 @@ async def _run(
 @app.get("/api/events/schema")
 def event_schema() -> list[Event]:
     """Never called by the app. Exposes the live event types in OpenAPI for codegen."""
+    return []
+
+
+@app.get("/api/threads/schema")
+def thread_event_schema() -> list[ThreadEvent]:
+    """Never called by the app. Exposes the thread event types in OpenAPI for codegen."""
     return []
 
 

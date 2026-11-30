@@ -98,6 +98,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/threads/schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Thread Event Schema
+         * @description Never called by the app. Exposes the thread event types in OpenAPI for codegen.
+         */
+        get: operations["thread_event_schema_api_threads_schema_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sim/reset": {
         parameters: {
             query?: never;
@@ -119,6 +139,88 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * Answer
+         * @description The master agent's answer for a turn, arranged the way it thinks best.
+         */
+        Answer: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "answer";
+            /** Turn */
+            turn: number;
+            /** Lead */
+            lead: string;
+            recommendation?: components["schemas"]["Recommendation"] | null;
+            /**
+             * Items
+             * @default []
+             */
+            items: components["schemas"]["AnswerItem"][];
+            /** Note */
+            note?: string | null;
+        };
+        /**
+         * AnswerItem
+         * @description One shop in the final answer.
+         */
+        AnswerItem: {
+            /** Ref */
+            ref: string;
+            /** Shop Name */
+            shop_name: string;
+            /** Phone */
+            phone: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "answered" | "callback_later" | "not_owner" | "person_unavailable" | "not_available" | "needs_info" | "wrong_number" | "refused" | "busy" | "voicemail" | "ivr" | "no_answer" | "failed";
+            /** Headline */
+            headline: string;
+            /**
+             * Lines
+             * @default []
+             */
+            lines: string[];
+            chip?: components["schemas"]["Chip"] | null;
+        };
+        /**
+         * CachedResult
+         * @description An answer from an earlier call to this shop, reused instead of phoning again.
+         */
+        CachedResult: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "cached_result";
+            /** Turn */
+            turn: number;
+            /** Id */
+            id: string;
+            shop: components["schemas"]["Shop"];
+            summary: components["schemas"]["CallSummary"];
+            /**
+             * Verified At
+             * Format: date-time
+             */
+            verified_at: string;
+            /** Recording Url */
+            recording_url?: string | null;
+        };
+        /** CallConnected */
+        CallConnected: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "call_connected";
+            /** Call Id */
+            call_id: string;
+        };
         /** CallEnded */
         CallEnded: {
             /**
@@ -130,11 +232,22 @@ export interface components {
             call_id: string;
             /**
              * Status
+             * @default done
              * @enum {string}
              */
             status: "dialing" | "live" | "done" | "busy" | "switched_off" | "callback";
+            /**
+             * Outcome
+             * @default answered
+             * @enum {string}
+             */
+            outcome: "answered" | "callback_later" | "not_owner" | "person_unavailable" | "not_available" | "needs_info" | "wrong_number" | "refused" | "busy" | "voicemail" | "ivr" | "no_answer" | "failed";
             /** Reason */
             reason?: string | null;
+            /** Seconds */
+            seconds?: number | null;
+            /** Recording Url */
+            recording_url?: string | null;
         };
         /** CallLine */
         CallLine: {
@@ -167,6 +280,69 @@ export interface components {
             /** Call Id */
             call_id: string;
             shop: components["schemas"]["Shop"];
+            /**
+             * Turn
+             * @default 0
+             */
+            turn: number;
+            /**
+             * Round
+             * @default 1
+             */
+            round: number;
+            /**
+             * Callback
+             * @default false
+             */
+            callback: boolean;
+        };
+        /** CallSummarised */
+        CallSummarised: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "call_summary";
+            /** Call Id */
+            call_id: string;
+            summary: components["schemas"]["CallSummary"];
+        };
+        /**
+         * CallSummary
+         * @description What one call came to, written by the AI from the whole transcript.
+         */
+        CallSummary: {
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "answered" | "callback_later" | "not_owner" | "person_unavailable" | "not_available" | "needs_info" | "wrong_number" | "refused" | "busy" | "voicemail" | "ivr" | "no_answer" | "failed";
+            /** Headline */
+            headline: string;
+            /**
+             * Details
+             * @default []
+             */
+            details: string[];
+            chip?: components["schemas"]["Chip"] | null;
+            price?: components["schemas"]["Price"] | null;
+            /** Question */
+            question?: string | null;
+            /** Callback At */
+            callback_at?: string | null;
+        };
+        /**
+         * Chip
+         * @description The one thing worth showing at a glance: "₹13,500 / month", "In stock", "Sat 7:30 am".
+         */
+        Chip: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "price" | "slot" | "stock" | "yes_no" | "eta" | "text";
+            /** Label */
+            label: string;
         };
         /** Cost */
         Cost: {
@@ -225,6 +401,21 @@ export interface components {
              * @default false
              */
             transcribe: boolean;
+            /**
+             * Simulated
+             * @default true
+             */
+            simulated: boolean;
+            /**
+             * Discovery
+             * @default false
+             */
+            discovery: boolean;
+            /**
+             * Dial Real Shops
+             * @default false
+             */
+            dial_real_shops: boolean;
         };
         /** Heard */
         Heard: {
@@ -281,6 +472,48 @@ export interface components {
             /** Text */
             text: string;
         };
+        /**
+         * MasterSaid
+         * @description The master agent speaking in the thread.
+         *
+         *     question: it needs something from the customer (the turn ends, waiting).
+         *     thinking: a short honest note between steps ("2 of 3 only open Monday. Trying 3 more.").
+         *     reply: an answer that needed no calls.
+         */
+        MasterSaid: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "master";
+            /** Turn */
+            turn: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "question" | "thinking" | "reply";
+            /** Text */
+            text: string;
+            /**
+             * Questions
+             * @default []
+             */
+            questions: string[];
+        };
+        /**
+         * Price
+         * @description A firm price the shop said, when there is one.
+         */
+        Price: {
+            /** Amount */
+            amount: number;
+            /**
+             * Unit
+             * @default
+             */
+            unit: string;
+        };
         /** QuoteHeard */
         QuoteHeard: {
             /**
@@ -291,6 +524,29 @@ export interface components {
             /** Call Id */
             call_id: string;
             fact: components["schemas"]["Fact"];
+        };
+        /** Recommendation */
+        Recommendation: {
+            /** Ref */
+            ref: string;
+            /** Shop Name */
+            shop_name: string;
+            /** Reason */
+            reason: string;
+        };
+        /** RoundStarted */
+        RoundStarted: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "round_started";
+            /** Turn */
+            turn: number;
+            /** Round */
+            round: number;
+            /** Calls */
+            calls: number;
         };
         /** SearchCreated */
         SearchCreated: {
@@ -326,6 +582,66 @@ export interface components {
              * @enum {string}
              */
             language: "kn" | "hi" | "ta" | "te" | "ml" | "mr" | "bn" | "gu" | "pa" | "od" | "en";
+            /**
+             * Source
+             * @default sim
+             * @enum {string}
+             */
+            source: "sim" | "test" | "maps";
+            /** Rating */
+            rating?: number | null;
+            /** Address */
+            address?: string | null;
+        };
+        /**
+         * TurnDone
+         * @description The master agent has finished with this message. `waiting`: it asked something.
+         */
+        TurnDone: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "done";
+            /** Turn */
+            turn: number;
+            /**
+             * Waiting
+             * @default false
+             */
+            waiting: boolean;
+        };
+        /**
+         * Understood
+         * @description The request as the master agent read it.
+         */
+        Understood: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "understood";
+            /** Turn */
+            turn: number;
+            /** Title */
+            title: string;
+            /**
+             * Emphasis
+             * @default []
+             */
+            emphasis: string[];
+        };
+        /** UserSaid */
+        UserSaid: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "user";
+            /** Turn */
+            turn: number;
+            /** Text */
+            text: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -471,6 +787,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": (components["schemas"]["IndexHit"] | components["schemas"]["CallStarted"] | components["schemas"]["CallLine"] | components["schemas"]["QuoteHeard"] | components["schemas"]["CallEnded"] | components["schemas"]["SearchDone"])[];
+                };
+            };
+        };
+    };
+    thread_event_schema_api_threads_schema_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": (components["schemas"]["UserSaid"] | components["schemas"]["Understood"] | components["schemas"]["MasterSaid"] | components["schemas"]["RoundStarted"] | components["schemas"]["CallStarted"] | components["schemas"]["CallConnected"] | components["schemas"]["CallLine"] | components["schemas"]["CallEnded"] | components["schemas"]["CallSummarised"] | components["schemas"]["CachedResult"] | components["schemas"]["Answer"] | components["schemas"]["TurnDone"])[];
                 };
             };
         };
