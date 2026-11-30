@@ -347,7 +347,9 @@ def rules_read(ctx: Context, text: str) -> Read:
             return Read(action="reply", say=CAN_DO)
         return _new_request(text)
 
-    if ctx.waiting:
+    # "Try other shops" is never an answer to a shop's question
+    moving_on = bool(MORE.search(text) or FRESH.search(text))
+    if ctx.waiting and not moving_on:
         if record := _open_question(ctx):
             # A shop asked something and the customer has now answered: phone it back
             return Read(
@@ -437,7 +439,10 @@ NO_SUMMARY = CallSummary(outcome="failed", headline="The call didn't complete.")
 
 def _money(summary: CallSummary) -> str:
     assert summary.price is not None
-    return f"₹{summary.price.amount:,} {summary.price.unit}".strip()
+    unit = summary.price.unit.strip()
+    if unit and not unit.startswith(("/", "per ", "a ", "an ", "for ", "each")):
+        unit = f"a {unit}"  # "month" reads as "₹13,000 a month"
+    return f"₹{summary.price.amount:,} {unit}".strip()
 
 
 def rules_answer(

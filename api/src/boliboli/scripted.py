@@ -282,17 +282,17 @@ RENT: tuple[Script, ...] = (
         lines=(
             _open("hi"),
             v(
-                "रूम तो है। पहले यह बताइए, लड़के के लिए चाहिए या लड़की के लिए?",
-                "There is a room. First tell me, is it for a boy or a girl?",
+                "रूम तो है। पहले यह बताइए, कितने महीने रहना है?",
+                "There is a room. First tell me, for how many months will you stay?",
             ),
             _check_back("hi"),
             v("ठीक है, बता दीजिए।", "Okay, let me know."),
         ),
         summary=CallSummary(
             outcome="needs_info",
-            headline="Has a room, but wants to know who it is for first.",
+            headline="Has a room, but wants to know how long the stay is first.",
             chip=chip("text", "Asked a question"),
-            question="Is the room for a man or a woman?",
+            question="For how many months do you need the room?",
         ),
         callback_lines=(
             _again("hi"),

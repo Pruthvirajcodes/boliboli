@@ -367,6 +367,8 @@ class Runner:
             decision = await master.decide(
                 session, brief, placed, round_no, len(thread.shops_left)
             )
+            if callback_turn and not decision.callbacks:
+                break  # the customer answered one shop's question: only that shop
             can_go_on = (
                 (thread.shops_left or decision.callbacks)
                 and round_no < master.MAX_ROUNDS
@@ -389,4 +391,6 @@ class Runner:
         if decision and decision.ask:
             self._say(thread, turn, "question", decision.ask)
             return True
-        return False
+        # A shop asked something only the customer knows: the answer's note says so,
+        # and the customer's next message goes back to that shop.
+        return any(r.summary and r.summary.outcome == "needs_info" for r in placed)

@@ -128,3 +128,34 @@ def test_health_says_calls_are_simulated_and_clips_are_served(
     assert client.post("/api/sim/reset").status_code == 200
     r = client.get("/clips/kn-quote.m4a")
     assert r.status_code == 200 and len(r.content) > 1000
+
+
+def test_answering_a_shops_question_calls_that_shop_back(client: TestClient) -> None:
+    thread_id = client.post("/api/threads", json={"text": ASK}).json()["thread_id"]
+    with client.websocket_connect(f"/ws/threads/{thread_id}") as ws:
+        until_done(ws, 1)
+        said = {"text": "with food, for a working man, moving in next week"}
+        client.post(f"/api/threads/{thread_id}/messages", json=said)
+        second = until_done(ws, 2)
+        asked = [
+            e
+            for e in of(second, "call_summary")
+            if e["summary"]["outcome"] == "needs_info"
+        ]
+        assert (
+            asked and second[-1]["waiting"]
+        )  # the shop's question is put to the customer
+        assert asked[0]["summary"]["question"] in (
+            of(second, "answer")[-1]["note"] or ""
+        )
+
+        client.post(f"/api/threads/{thread_id}/messages", json={"text": "six months"})
+        third = until_done(ws, 3)
+    stuck = next(
+        e for e in of(second, "call_started") if e["call_id"] == asked[0]["call_id"]
+    )
+    back = of(third, "call_started")
+    assert [(e["shop"]["id"], e["callback"]) for e in back] == [
+        (stuck["shop"]["id"], True)
+    ]
+    assert of(third, "call_summary")[-1]["summary"]["outcome"] == "answered"
