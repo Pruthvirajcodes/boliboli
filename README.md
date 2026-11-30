@@ -57,7 +57,7 @@ flowchart TD
 
     Sarvam["Sarvam AI (Saaras v4 STT + Bulbul TTS)"]
     LLM["Fast Swappable LLM (replies under 15 words)"]
-    Tel["Twilio Media Streams (Exotel / Plivo / Vobiz later)"]
+    Tel["Plivo / Vobiz Audio Streams (bidirectional WebSocket)"]
     Shops["Local Shops (Kannada, Hindi, Tamil, Indian English)"]
 
     App -- "Spoken request and live follow-ups" --> Coord
@@ -100,7 +100,7 @@ Real phone calls with noisy lines and rapid Indian speech require explicit guard
 | API and calls | Python 3.13, FastAPI, uv | Holds the coordinator and every call in one process, so anchors reach the next turn |
 | Contract | Pydantic → OpenAPI → `openapi-typescript` | The web app's types are generated from the API models, so they cannot drift |
 | User speech | Browser speech recognition now, Wispr Flow API in live mode | Voice works with no keys; Wispr's API is gated |
-| Phone calls (live) | Pipecat with Twilio Media Streams; Exotel, Plivo or Vobiz for Indian caller IDs | |
+| Phone calls (live) | Pipecat with Plivo & Vobiz bidirectional `<Stream>` WebSockets ([docs](docs/telephony-plivo-vobiz.md)) | Shared XML + WebSocket protocol; Indian `+91` caller IDs via Vobiz/Plivo |
 | Vendor speech (live) | Sarvam Saaras v4 (8 kHz) and Bulbul | Hears and speaks Kannada, Hindi, Tamil and Indian English on phone lines |
 | Index | SQLite in SIM mode, Postgres in live mode | Facts with freshness windows and a 24-hour no-repeat rule |
 | Serving | Caddy | One port for the app, API, live events and clips |
@@ -155,7 +155,7 @@ boliboli/
 - [x] Public index with freshness windows, 24-hour skip, and a clip for every saved fact
 - [x] Call cards with language badge, transcript, anchor tag, cost breakdown, clip and WhatsApp share
 - [ ] Wispr Flow for the user's speech, and spoken follow-ups into a live call
-- [ ] Live calls to consenting test numbers with Pipecat, Twilio, Sarvam Saaras v4 and Bulbul
+- [ ] Live calls to consenting test numbers with Pipecat, Plivo / Vobiz `<Stream>`, Sarvam Saaras v4 and Bulbul
 - [ ] Live edge cases: backchannels, number read-back from speech, callbacks, numbers shared mid-call
 - [ ] Google Places lookup for real shop numbers
 - [ ] Indian caller IDs via Exotel, Plivo or Vobiz
