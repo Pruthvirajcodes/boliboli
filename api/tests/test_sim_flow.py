@@ -36,27 +36,24 @@ def of(events: list[dict[str, Any]], kind: str) -> list[dict[str, Any]]:
     return [e for e in events if e["type"] == kind]
 
 
-def test_first_search_calls_shops_and_negotiates(client: TestClient) -> None:
+def test_first_search_calls_shops_and_never_plays_one_against_another(
+    client: TestClient,
+) -> None:
     events = search(client)
     assert [e["fact"]["shop"]["name"] for e in of(events, "index_hit")] == [
         "Sai Comforts PG"
     ]
     assert len(of(events, "call_started")) == 4
     assert [e["status"] for e in of(events, "call_ended")].count("switched_off") == 1
+    assert of(events, "anchor") == []  # no shop hears another shop's price
 
-    drop = next(e for e in of(events, "quote") if e["previous"])
-    assert drop["fact"]["shop"]["name"] == "Comfort Stay PG"
-    assert (drop["previous"], drop["fact"]["amount"]) == (13500, 12500)
-    # First the cheapest quote (13,000) anchors Comfort Stay; its drop to 12,500 then anchors the rest.
-    assert [(e["anchor"], e["ask"]) for e in of(events, "anchor")] == [
-        (13000, 12500),
-        (12500, 12000),
-        (12500, 12000),
-    ]
-    assert events[-1] == {"type": "done", "best_call_id": drop["call_id"]}
+    quotes = of(events, "quote")
+    assert sorted(q["fact"]["amount"] for q in quotes) == [13000, 13500, 14000]
+    cheapest = min(quotes, key=lambda q: q["fact"]["amount"])
+    assert events[-1] == {"type": "done", "best_call_id": cheapest["call_id"]}
 
     # Every quote is spoken first: its vendor line comes before it on the same call.
-    for quote in of(events, "quote"):
+    for quote in quotes:
         i = events.index(quote)
         assert (
             events[i - 1]["type"] == "line"
@@ -69,8 +66,8 @@ def test_second_search_is_answered_from_the_index(client: TestClient) -> None:
     again = search(client)
     assert of(again, "call_started") == []
     assert sorted(e["fact"]["amount"] for e in of(again, "index_hit")) == [
-        12500,
         13000,
+        13500,
         13800,
         14000,
     ]

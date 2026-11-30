@@ -1,7 +1,7 @@
 """Searches in flight. Each search hears every call and holds the best quote.
 
-Call workers (scripted in SIM mode, Pipecat in live mode) report quotes here and
-ask for an anchor before their next turn.
+Call workers (scripted in SIM mode, Pipecat in live mode) report quotes here. Calls
+never hear about each other: one shop's price is not used on another shop.
 """
 
 import asyncio
@@ -10,8 +10,6 @@ from dataclasses import dataclass, field
 
 from .models import Event, IndexHit, Intent, SearchDone, Shop
 from .store import Store
-
-ANCHOR_STEP = 500  # ask this much below the best quote heard elsewhere
 
 
 @dataclass
@@ -39,12 +37,6 @@ class Search:
     def report_quote(self, call_id: str, amount: int) -> None:
         if self.best is None or amount < self.best.amount:
             self.best = Best(amount, call_id)
-
-    def anchor_for(self, call_id: str, own_amount: int) -> Best | None:
-        """The lower quote another call has heard, if there is one."""
-        if self.best and self.best.call_id != call_id and self.best.amount < own_amount:
-            return self.best
-        return None
 
     def subscribe(self) -> asyncio.Queue[Event]:
         """Replays everything so far, then streams new events."""

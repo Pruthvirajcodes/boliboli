@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 from boliboli import live, main, sarvam
 from boliboli.coordinator import Search
 from boliboli.models import (
-    AnchorUsed,
     CallEnded,
     CallLine,
     Event,
@@ -74,18 +73,12 @@ def shop(i: int) -> Shop:
     )
 
 
-def call(search: Search, i: int, nudges: list[str]) -> live.LiveCall:
-    no_network = cast(
-        aiohttp.ClientSession, None
-    )  # record() and anchoring never touch it
+def call(search: Search, i: int) -> live.LiveCall:
+    no_network = cast(aiohttp.ClientSession, None)  # record() never touches it
     c = live.LiveCall(
         f"{search.id}-{i}", search, Store(), shop(i), ("नमस्ते", "Hello"), no_network
     )
 
-    async def nudge(note: str) -> None:
-        nudges.append(note)
-
-    c.nudge = nudge
     c.connected = True
     live.CALLS[c.call_id] = c
     return c
@@ -100,23 +93,19 @@ def clips(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
 
 
 @pytest.mark.anyio
-async def test_a_cheaper_quote_anchors_the_other_call(clips: Path) -> None:
-    search, nudges = Search(INTENT), []
-    a, b = call(search, 1, nudges), call(search, 2, nudges)
+async def test_each_new_price_is_a_quote_with_its_own_clip(clips: Path) -> None:
+    search = Search(INTENT)
+    a, b = call(search, 1), call(search, 2)
     await a.record(Heard(en="14k", amount=14000), "चौदह हज़ार", b"\0\0" * 800)
     await b.record(Heard(en="13k", amount=13000), "तेरह हज़ार", b"\0\0" * 800)
-    assert len(nudges) == 1 and "₹13,000" in nudges[0] and "₹12,500" in nudges[0]
-    anchors = of(search, AnchorUsed)
-    assert [(e.call_id, e.anchor, e.ask) for e in anchors] == [
-        (a.call_id, 13000, 12500)
-    ]
-
-    await b.record(
-        Heard(en="13k", amount=13000), "तेरह हज़ार", b""
-    )  # same best: no second nudge
+    await b.record(Heard(en="13k", amount=13000), "तेरह हज़ार", b"")  # nothing new
     await a.record(Heard(en="13.5k", amount=13500), "साढ़े तेरह", b"\0\0" * 800)
-    drop = of(search, QuoteHeard)[-1]
-    assert (drop.previous, drop.fact.amount) == (14000, 13500)
+    assert [(q.call_id, q.fact.amount) for q in of(search, QuoteHeard)] == [
+        (a.call_id, 14000),
+        (b.call_id, 13000),
+        (a.call_id, 13500),
+    ]
+    assert search.best is not None and search.best.call_id == b.call_id
     assert sorted(p.name for p in clips.iterdir()) == [
         f"{a.call_id}-1.wav",
         f"{a.call_id}-2.wav",
@@ -127,7 +116,7 @@ async def test_a_cheaper_quote_anchors_the_other_call(clips: Path) -> None:
 @pytest.mark.anyio
 async def test_new_costs_update_the_quote_without_a_new_clip(clips: Path) -> None:
     search = Search(INTENT)
-    a = call(search, 1, [])
+    a = call(search, 1)
     await a.record(Heard(en="14k", amount=14000), "चौदह हज़ार", b"\0\0")
     await a.record(
         Heard(en="deposit 2 months", costs=[{"label": "deposit", "amount": 28000}]),
@@ -149,7 +138,7 @@ async def test_sarvam_down_shows_the_line_untranslated(
 
     monkeypatch.setattr(sarvam, "hear", down)
     search = Search(INTENT)
-    a = call(search, 1, [])
+    a = call(search, 1)
     a.lines.put_nowait(("vendor", "चौदह हज़ार", b""))
     a.lines.put_nowait(("agent", "धन्यवाद", "Thank you"))
     a.lines.put_nowait(None)
@@ -169,7 +158,7 @@ async def test_a_line_shows_at_once_then_again_in_english(
 
     monkeypatch.setattr(sarvam, "hear", heard)
     search = Search(INTENT)
-    a = call(search, 1, [])
+    a = call(search, 1)
     a.lines.put_nowait(("vendor", "चौदह हज़ार", b""))
     a.lines.put_nowait(("agent", "धन्यवाद", "Thank you"))
     a.lines.put_nowait(None)
@@ -229,7 +218,7 @@ def test_a_search_rings_at_most_five_numbers(monkeypatch: pytest.MonkeyPatch) ->
 async def test_webhooks(clips: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "public_url", "https://boli.example")
     search = Search(INTENT)
-    c = call(search, 1, [])
+    c = call(search, 1)
     c.connected = False
     with TestClient(main.app) as client:
         assert "<Hangup/>" in client.post("/api/telephony/answer/nope").text
@@ -264,7 +253,7 @@ async def test_an_unexpected_failure_keeps_the_line_and_the_call(
 
     monkeypatch.setattr(sarvam, "hear", broken)
     search = Search(INTENT)
-    a = call(search, 1, [])
+    a = call(search, 1)
     a.lines.put_nowait(("vendor", "चौदह हज़ार", b""))
     a.lines.put_nowait(("agent", "धन्यवाद", "Thank you"))
     a.lines.put_nowait(None)

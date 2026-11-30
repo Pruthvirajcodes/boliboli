@@ -2,9 +2,8 @@
 
 For each shop: Plivo dials, answers into our <Stream>, and `pipeline.run_call` holds the
 conversation. Alongside it, the call's listener takes each line in order: translates
-it, pulls out prices and extra costs, saves the shop's own words as a clip, and shares
-the best quote with the other calls so their agents can negotiate. It emits the same
-events as SIM mode, so the app can't tell the difference.
+it, pulls out prices and extra costs, and saves the shop's own words as a clip. It
+emits the same events as SIM mode, so the app can't tell the difference.
 """
 
 import asyncio
@@ -22,9 +21,8 @@ import aiohttp
 from fastapi import APIRouter, Request, Response, WebSocket
 
 from . import sarvam
-from .coordinator import ANCHOR_STEP, Search, index_first
+from .coordinator import Search, index_first
 from .models import (
-    AnchorUsed,
     CallEnded,
     CallLine,
     CallStarted,
@@ -112,13 +110,11 @@ class LiveCall:
     opener: tuple[str, str]
     session: aiohttp.ClientSession
     # The conversation, set by pipeline.run_call while the audio is connected
-    nudge: Callable[[str], Awaitable[None]] | None = None
     stop: Callable[[], Awaitable[None]] | None = None
     plivo_uuid: str | None = None
     connected: bool = False
     ending: bool = False
     finished: bool = False
-    pending_anchor: bool = False
     last_agent: str = ""
     last_vendor: str = ""
     # The language the agent is speaking now; follows the shop if it switches
@@ -127,8 +123,6 @@ class LiveCall:
     sent: int = 0
     # What we heard
     amount: int | None = None
-    previous: int | None = None
-    anchored_at: int | None = None
     costs: dict[str, Cost] = field(default_factory=dict)
     fact: Fact | None = None
     clips: int = 0
@@ -301,7 +295,7 @@ class LiveCall:
         new_price = heard.amount is not None and heard.amount != self.amount
         if new_price:
             clip_url, fact_said, fact_en = self.save_clip(pcm), said, heard.en
-            self.previous, self.amount = self.amount, heard.amount
+            self.amount = heard.amount
         elif self.fact and self.costs != before:
             clip_url, fact_said, fact_en = (
                 self.fact.clip_url,
@@ -323,11 +317,7 @@ class LiveCall:
         )
         self.store.save_fact(self.fact)
         self.search.report_quote(self.call_id, self.amount)
-        self.search.emit(
-            QuoteHeard(call_id=self.call_id, fact=self.fact, previous=self.previous)
-        )
-        if new_price:
-            await share_best(self.search)
+        self.search.emit(QuoteHeard(call_id=self.call_id, fact=self.fact))
 
     def save_clip(self, pcm: bytes) -> str:
         self.clips += 1
@@ -338,44 +328,6 @@ class LiveCall:
             w.setframerate(RATE)
             w.writeframes(pcm)
         return f"/clips/live/{name}"
-
-    # ---- negotiation
-
-    def can_anchor(self, best_amount: int, best_call_id: str) -> bool:
-        return (
-            self.call_id != best_call_id
-            and self.nudge is not None
-            and not (self.finished or self.ending)
-            and self.amount is not None
-            and self.amount > best_amount
-            and self.anchored_at != best_amount
-        )
-
-    async def anchor(self, best_amount: int, source_call_id: str) -> None:
-        assert self.nudge is not None
-        ask = best_amount - ANCHOR_STEP
-        self.anchored_at, self.pending_anchor = best_amount, True
-        self.search.emit(
-            AnchorUsed(
-                call_id=self.call_id,
-                anchor=best_amount,
-                ask=ask,
-                source_call_id=source_call_id,
-            )
-        )
-        await self.nudge(
-            f"[note] Another shop nearby quoted ₹{best_amount:,}. "
-            f"Tell them that politely and ask if they can do ₹{ask:,}."
-        )
-
-
-async def share_best(search: Search) -> None:
-    """After any new price: every other connected call that is higher hears the best one, once."""
-    if (best := search.best) is None:
-        return
-    for call in list(CALLS.values()):
-        if call.search is search and call.can_anchor(best.amount, best.call_id):
-            await call.anchor(best.amount, best.call_id)
 
 
 async def run_search(search: Search, store: Store) -> None:

@@ -94,15 +94,6 @@ class QuoteHeard(BaseModel):
     type: Literal["quote"] = "quote"
     call_id: str
     fact: Fact
-    previous: int | None = None
-
-
-class AnchorUsed(BaseModel):
-    type: Literal["anchor"] = "anchor"
-    call_id: str
-    anchor: int
-    ask: int
-    source_call_id: str
 
 
 class CallEnded(BaseModel):
@@ -118,12 +109,6 @@ class SearchDone(BaseModel):
 
 
 Event = Annotated[
-    IndexHit
-    | CallStarted
-    | CallLine
-    | QuoteHeard
-    | AnchorUsed
-    | CallEnded
-    | SearchDone,
+    IndexHit | CallStarted | CallLine | QuoteHeard | CallEnded | SearchDone,
     Field(discriminator="type"),
 ]

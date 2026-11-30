@@ -1,7 +1,6 @@
 """SIM mode: scripted vendors so the whole flow runs with no keys and no phone credits.
 
-The vendors are scripted, but the agent side is real: the coordinator decides
-when to anchor, vendors concede only down to their floor, every quote is saved
+The vendors are scripted, but the flow around them is real: every quote is saved
 to the index with its clip, and numbers asked in the last 24 hours are skipped.
 Vendor clips were recorded offline with macOS voices (scripts/make_sim_clips.sh).
 """
@@ -10,9 +9,8 @@ import asyncio
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 
-from .coordinator import ANCHOR_STEP, Search, index_first
+from .coordinator import Search, index_first
 from .models import (
-    AnchorUsed,
     CallEnded,
     CallLine,
     CallStarted,
@@ -42,16 +40,12 @@ class Line:
 class Vendor:
     shop: Shop
     price: int
-    floor: int
     costs: list[Cost]
     pickup: float
-    anchor_at: float
     quote: Line | None = None
     readback: Line | None = None
     yes: Line | None = None
     hidden: Line | None = None
-    concede: Line | None = None
-    refuse: Line | None = None
     status: CallStatus = "done"
     reason: str | None = None
 
@@ -66,10 +60,6 @@ AGENT: dict[Language, dict[str, tuple[str, str]]] = {
             "ಡೆಪಾಸಿಟ್ ಮತ್ತು ಕರೆಂಟ್ ಬಿಲ್ ಎಷ್ಟು?",
             "How much are the deposit and electricity?",
         ),
-        "anchor": (
-            "ಪಕ್ಕದಲ್ಲಿ ₹{anchor}ಕ್ಕೆ ಸಿಗ್ತಿದೆ, ₹{ask} ಮಾಡ್ತೀರಾ?",
-            "Nearby it's ₹{anchor}. Will you do ₹{ask}?",
-        ),
         "bye": ("ಧನ್ಯವಾದಗಳು, ಮತ್ತೆ ಕರೆ ಮಾಡ್ತೀನಿ.", "Thank you, I'll call back."),
     },
     "hi": {
@@ -81,10 +71,6 @@ AGENT: dict[Language, dict[str, tuple[str, str]]] = {
             "डिपॉज़िट और बिजली का कितना लगेगा?",
             "How much for the deposit and electricity?",
         ),
-        "anchor": (
-            "भैया, पास में ₹{anchor} में मिल रहा है, ₹{ask} करोगे?",
-            "Bhaiya, nearby it's ₹{anchor}. Will you do ₹{ask}?",
-        ),
         "bye": ("धन्यवाद, हम बताते हैं।", "Thank you, we'll let you know."),
     },
     "ta": {
@@ -95,10 +81,6 @@ AGENT: dict[Language, dict[str, tuple[str, str]]] = {
         "hidden_q": (
             "அட்வான்ஸ், கரண்ட் பில் எவ்வளவு?",
             "How much are the advance and electricity?",
-        ),
-        "anchor": (
-            "பக்கத்துல ₹{anchor}க்கு கிடைக்குது, ₹{ask} பண்ணுவீங்களா?",
-            "Nearby it's ₹{anchor}. Will you do ₹{ask}?",
         ),
         "bye": ("நன்றி, திரும்ப கூப்பிடுறேன்.", "Thanks, I'll call back."),
     },
@@ -113,13 +95,11 @@ VENDORS: list[Vendor] = [
     Vendor(
         shop=_shop("sri-lakshmi", "Sri Lakshmi PG", "+91 98450 11234", "kn"),
         price=14000,
-        floor=14000,
         costs=[
             Cost(label="Deposit", amount=28000, note="2 months"),
             Cost(label="Electricity", amount=800, note="approx."),
         ],
         pickup=1.0,
-        anchor_at=12.5,
         quote=Line(
             "ಸಿಂಗಲ್ ರೂಮ್ ಹದಿನಾಲ್ಕು ಸಾವಿರ, ಪವರ್ ಬ್ಯಾಕಪ್ ಇದೆ.",
             "Single room is fourteen thousand, power backup is there.",
@@ -132,18 +112,15 @@ VENDORS: list[Vendor] = [
             "Deposit is two months, electricity is extra.",
             "kn-hidden",
         ),
-        refuse=Line("ಇಲ್ಲ ಸಾರ್, ಹದಿನಾಲ್ಕು ಫಿಕ್ಸ್.", "No sir, fourteen is fixed.", "kn-refuse"),
     ),
     Vendor(
         shop=_shop("comfort-stay", "Comfort Stay PG", "+91 99001 45678", "hi"),
         price=13500,
-        floor=12500,
         costs=[
             Cost(label="Deposit", amount=13500, note="1 month"),
             Cost(label="Electricity", amount=0, note="included"),
         ],
         pickup=1.6,
-        anchor_at=10.5,
         quote=Line(
             "सिंगल रूम साढ़े तेरह हज़ार, पावर बैकअप है।",
             "Single room is thirteen and a half thousand, power backup is there.",
@@ -156,22 +133,15 @@ VENDORS: list[Vendor] = [
             "Deposit is one month, electricity included.",
             "hi-hidden",
         ),
-        concede=Line(
-            "ठीक है, साढ़े बारह हज़ार कर देंगे।",
-            "Okay, we'll do twelve and a half thousand.",
-            "hi-concede",
-        ),
     ),
     Vendor(
         shop=_shop("green-nest", "Green Nest PG", "+91 80412 77890", "ta"),
         price=13000,
-        floor=13000,
         costs=[
             Cost(label="Advance", amount=13000, note="1 month"),
             Cost(label="Electricity", amount=600, note="approx."),
         ],
         pickup=2.2,
-        anchor_at=14.5,
         quote=Line(
             "சிங்கிள் ரூம் பதிமூன்றாயிரம், பவர் பேக்கப் இருக்கு.",
             "Single room is thirteen thousand, power backup is there.",
@@ -184,17 +154,12 @@ VENDORS: list[Vendor] = [
             "Advance is one month, electricity is separate.",
             "ta-hidden",
         ),
-        refuse=Line(
-            "பதிமூன்றாயிரம் தான் கடைசி.", "Thirteen thousand is the last price.", "ta-refuse"
-        ),
     ),
     Vendor(
         shop=_shop("royal-residency", "Royal Residency PG", "+91 97310 22001", "hi"),
         price=0,
-        floor=0,
         costs=[],
         pickup=1.4,
-        anchor_at=0,
         status="switched_off",
         reason="Phone switched off. Not retrying.",
     ),
@@ -252,7 +217,7 @@ class _Call:
         said, said_en = AGENT[self.vendor.shop.language][key]
         self.say("agent", said.format(**fmt), said_en.format(**fmt))
 
-    def heard_price(self, line: Line, amount: int, previous: int | None = None) -> None:
+    def heard_price(self, line: Line, amount: int) -> None:
         self.say("vendor", line.said, line.said_en)
         fact = Fact(
             shop=self.vendor.shop,
@@ -267,7 +232,7 @@ class _Call:
         self.store.save_fact(fact)
         self.amount = amount
         self.search.report_quote(self.call_id, amount)
-        self.search.emit(QuoteHeard(call_id=self.call_id, fact=fact, previous=previous))
+        self.search.emit(QuoteHeard(call_id=self.call_id, fact=fact))
 
     async def run(self) -> None:
         v = self.vendor
@@ -297,24 +262,7 @@ class _Call:
         await self.at(v.pickup + STEP * next(steps))
         self.say("vendor", v.hidden.said, v.hidden.said_en)
 
-        await self.at(v.anchor_at)
-        if best := self.search.anchor_for(self.call_id, self.amount):
-            ask = best.amount - ANCHOR_STEP
-            self.search.emit(
-                AnchorUsed(
-                    call_id=self.call_id,
-                    anchor=best.amount,
-                    ask=ask,
-                    source_call_id=best.call_id,
-                )
-            )
-            self.agent("anchor", anchor=f"{best.amount:,}", ask=f"{ask:,}")
-            await self.at(v.anchor_at + STEP)
-            if v.concede and v.floor <= best.amount:
-                self.heard_price(v.concede, v.floor, previous=self.amount)
-            elif v.refuse:
-                self.say("vendor", v.refuse.said, v.refuse.said_en)
-            await self.at(v.anchor_at + STEP * 2)
+        await self.at(v.pickup + STEP * next(steps))
         self.agent("bye")
         self.search.emit(CallEnded(call_id=self.call_id, status="done"))
 

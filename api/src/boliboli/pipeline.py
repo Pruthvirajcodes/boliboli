@@ -8,9 +8,8 @@ and VoiceFollower switches the voice to match the script of each reply.
 
 Sarvam's own voice-activity signals decide when the shop has finished a turn. The shop
 can't interrupt the agent (a "haan?" mid-sentence doesn't cut off the recording
-notice). This module is the only one that knows Pipecat exists: it hands the call two
-hooks, `nudge` (give the agent a note) and `stop`, and reports what was said through
-the call's line queue.
+notice). This module is the only one that knows Pipecat exists: it hands the call a
+`stop` hook and reports what was said through the call's line queue.
 """
 
 import asyncio
@@ -25,7 +24,6 @@ from pipecat.frames.frames import (
     FunctionCallResultProperties,
     InputAudioRawFrame,
     InterimTranscriptionFrame,
-    LLMMessagesAppendFrame,
     LLMTextFrame,
     ProposedUserStartedSpeakingFrame,
     TTSSpeakFrame,
@@ -296,18 +294,11 @@ async def run_call(ws: WebSocket, call: "LiveCall") -> None:
     )
     ours = {call.opener[0], *(bye for bye, _ in GOODBYE.values())}  # spoken directly
 
-    async def nudge(note: str) -> None:
-        await worker.queue_frame(
-            LLMMessagesAppendFrame(
-                messages=[{"role": "user", "content": note}], run_llm=True
-            )
-        )
-
     async def stop() -> None:
         await worker.cancel()
 
     async def say_goodbye() -> None:
-        if call.pending_anchor or call.ending:
+        if call.ending:
             return
         call.ending = True
         bye, bye_en = GOODBYE[call.language]  # in whatever language the call is in now
@@ -317,21 +308,13 @@ async def run_call(ws: WebSocket, call: "LiveCall") -> None:
         )
 
     async def end_call(params: FunctionCallParams) -> None:
-        if call.pending_anchor:
-            await params.result_callback(
-                {
-                    "ok": False,
-                    "reason": "First tell them the price in the [note] and ask for the lower one.",
-                }
-            )
-            return
         await params.result_callback(
             {"ok": True}, properties=FunctionCallResultProperties(run_llm=False)
         )
         await say_goodbye()
 
     llm.register_function("end_call", end_call)
-    call.nudge, call.stop = nudge, stop
+    call.stop = stop
 
     @transport.event_handler("on_client_connected")
     async def _connected(_transport, _ws):
@@ -354,12 +337,10 @@ async def run_call(ws: WebSocket, call: "LiveCall") -> None:
         if not text or text in ours:
             return
         call.last_agent = text
-        call.pending_anchor = False  # the agent has had its turn to use the note
         await call.lines.put(("agent", text, None))
 
     async def time_limit() -> None:
         await asyncio.sleep(CALL_LIMIT)
-        call.pending_anchor = False
         await say_goodbye()
 
     limiter = asyncio.create_task(time_limit())
@@ -367,4 +348,4 @@ async def run_call(ws: WebSocket, call: "LiveCall") -> None:
         await WorkerRunner(handle_sigint=False).run(worker)
     finally:
         limiter.cancel()
-        call.nudge = call.stop = None
+        call.stop = None

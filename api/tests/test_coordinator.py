@@ -13,14 +13,12 @@ def shop(i: int) -> Shop:
     )
 
 
-def test_anchor_comes_from_another_cheaper_call() -> None:
+def test_the_best_quote_is_the_lowest_heard() -> None:
     search = Search(INTENT)
     search.report_quote("a", 14000)
     search.report_quote("b", 13000)
+    search.report_quote("c", 13500)
     assert search.best is not None and search.best.call_id == "b"
-    assert search.anchor_for("a", 14000) == search.best
-    assert search.anchor_for("b", 13000) is None  # never anchor a call on its own price
-    assert search.anchor_for("c", 12000) is None  # already cheaper
 
 
 def test_a_repeat_request_joins_the_running_search() -> None:
