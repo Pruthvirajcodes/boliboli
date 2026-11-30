@@ -551,3 +551,41 @@ async def test_other_shops_leaves_alone_a_shop_someone_just_asked(
     runner.store.save_result(brief(), asked)
     await runner.run_turn(thread, "try other shops")
     assert [e.shop.id for e in of(thread, CallStarted, 2)] == ["s3"]
+
+
+@pytest.mark.anyio
+async def test_the_answer_covers_everything_known_for_the_request(
+    runner: Runner, phone: Phone, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def answer(_s: Any, b: Brief, turn: int, records: Any, cached: Any) -> Answer:
+        return master.rules_answer(b, turn, records, cached)
+
+    phone.outcomes = {
+        "s1": CallSummary(outcome="needs_info", headline="Asked", question="Food?")
+    }
+    m = use(monkeypatch, Master([call(brief=brief())]))
+    monkeypatch.setattr(threads.master, "answer", answer)
+    thread = Thread()
+    await runner.run_turn(thread, "pg in HSR")
+    first = next(r for r in thread.records.values() if r.shop.id == "s1")
+
+    # The customer answers the shop's question: one shop is called back
+    phone.outcomes = {"s1": CallSummary(outcome="answered", headline="₹13,000")}
+    m.reads.append(call(callbacks=[{"call_id": first.call_id, "tell": "with food"}]))
+    await runner.run_turn(thread, "with food")
+    after = of(thread, Answer, 2)[0]
+    assert len(of(thread, CallStarted, 2)) == 1
+    assert sorted(i.shop_name for i in after.items) == ["Shop 0", "Shop 1", "Shop 2"]
+    shop_1 = next(i for i in after.items if i.shop_name == "Shop 1")
+    assert shop_1.headline == "₹13,000"  # its latest call, not the question
+    assert after.lead.startswith("3 of 3")
+
+    # "Try other shops" adds to the same answer
+    m.reads.append(call(more=True))
+    await runner.run_turn(thread, "try other shops")
+    assert len(of(thread, Answer, 3)[0].items) == 6
+
+    # A different need starts a fresh answer
+    m.reads.append(call(brief=brief("crocin syrup")))
+    await runner.run_turn(thread, "also crocin syrup")
+    assert len(of(thread, Answer, 4)[0].items) == 3 and thread.request_turn == 4

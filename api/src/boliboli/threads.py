@@ -33,7 +33,7 @@ from .models import (
     UserSaid,
 )
 from .settings import settings
-from .store import Store
+from .store import Store, item_key
 
 log = logging.getLogger("boliboli.threads")
 
@@ -56,6 +56,9 @@ class Thread:
     # The master's last message was a question the customer hasn't answered yet
     waiting: bool = False
     brief: Brief | None = None
+    # The turn in which the current request began. A thread can move on to another
+    # need; an answer covers every call made for the current one.
+    request_turn: int = 1
     # Every call placed in this thread, by call id
     records: dict[str, CallRecord] = field(default_factory=dict)
     # The conversation between the customer and the master agent, in order
@@ -341,6 +344,11 @@ class Runner:
         )
         thread.waiting = False
         if read.brief:
+            before = thread.brief
+            if before is None or item_key(before.item) != item_key(read.brief.item):
+                thread.request_turn = (
+                    turn  # a different need: earlier calls aren't its answer
+                )
             thread.brief = read.brief
             thread.emit(
                 Understood(
@@ -472,7 +480,14 @@ class Runner:
                 thread, turn, "thinking", "I couldn't find any shop to call for this."
             )
             return False
-        answer = await master.answer(session, brief, turn, placed, cached)
+        # The answer covers everything known for this request: a callback or "try
+        # other shops" adds to what earlier turns heard, it doesn't replace it
+        known = [
+            r
+            for r in thread.records.values()
+            if r.summary is not None and r.turn >= thread.request_turn
+        ]
+        answer = await master.answer(session, brief, turn, known, cached)
         thread.emit(answer)
         thread.said.append(("master", answer.lead))
         if decision and decision.ask:
