@@ -61,6 +61,10 @@ class Store:
     ) -> None:
         if record.summary is None:
             return
+        if record.shop.source == "test":
+            # A test number is someone standing in for a shop: what they said is a
+            # rehearsal, never a real shop's answer to keep or show to anyone else.
+            return
         payload = {
             "shop": record.shop.model_dump(),
             "summary": record.summary.model_dump(),
@@ -103,6 +107,8 @@ class Store:
             if outcome not in REUSABLE:
                 continue
             data = json.loads(payload)
+            if data["shop"].get("source") != "maps":
+                continue  # rows from before test calls stopped being saved
             out.append(
                 CachedResult(
                     turn=0,

@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime, timedelta
 
 from boliboli.models import Brief, CallRecord, CallSummary, Shop
@@ -16,13 +17,18 @@ def brief(item: str = "dolo 650 tablet", **extra: object) -> Brief:
     return Brief.model_validate({**base, **extra})
 
 
-def record(i: int, outcome: str = "answered", headline: str = "₹30") -> CallRecord:
-    shop = Shop(
-        id=f"s{i}",
-        name=f"Shop {i}",
-        phone=f"+9198000000{i:02}",
-        area="x",
-        language="kn",
+def record(
+    i: int, outcome: str = "answered", headline: str = "₹30", source: str = "maps"
+) -> CallRecord:
+    shop = Shop.model_validate(
+        {
+            "id": f"s{i}",
+            "name": f"Shop {i}",
+            "phone": f"+9198000000{i:02}",
+            "area": "x",
+            "language": "kn",
+            "source": source,
+        }
     )
     summary = CallSummary.model_validate({"outcome": outcome, "headline": headline})
     return CallRecord(call_id=f"c{i}", shop=shop, turn=1, round=1, summary=summary)
@@ -86,3 +92,34 @@ def test_places_are_cached_per_query_for_a_while() -> None:
     assert store.cached_places("pharmacy|indiranagar", timedelta(0)) is None
     store.reset()
     assert store.cached_places("pharmacy|indiranagar", timedelta(days=1)) is None
+
+
+def test_what_a_test_number_said_is_never_saved_or_reused() -> None:
+    store = Store()
+    store.save_result(brief(), record(1, source="test"))
+    assert store.fresh_results(brief()) == []
+    assert store.recent_items() == []
+    assert not store.asked_recently("+919800000001", "dolo 650 tablet")
+
+    # A row saved before this rule existed is still never shown
+    payload = {
+        "shop": record(2, source="test").shop.model_dump(),
+        "summary": {"outcome": "answered", "headline": "₹1"},
+        "recording_url": None,
+    }
+    store.db.execute(
+        "insert into results values (?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            item_key("dolo 650 tablet"),
+            "Bengaluru",
+            "indiranagar",
+            "s2",
+            "+919800000002",
+            "answered",
+            datetime.now(UTC).isoformat(),
+            json.dumps(payload),
+        ),
+    )
+    assert store.fresh_results(brief()) == []
+    store.save_result(brief(), record(3))
+    assert [c.shop.id for c in store.fresh_results(brief())] == ["s3"]
