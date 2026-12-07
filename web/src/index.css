@@ -40,6 +40,8 @@ html {
   -webkit-tap-highlight-color: transparent;
   background: #ffffff;
   min-height: 100%;
+  /* Always keep the scrollbar's space, so the page doesn't shift sideways as a chat grows */
+  overflow-y: scroll;
 }
 
 body {
@@ -270,4 +272,10 @@ body {
   .bars i {
     animation: none;
   }
+}
+
+/* Demo mode (?demo): phone numbers stay unreadable on screen and in recordings */
+.demo .num {
+  filter: blur(5px);
+  user-select: none;
 }

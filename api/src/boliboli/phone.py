@@ -375,7 +375,9 @@ def known_call(call_id: str, nonce: str) -> "LiveCall | None":
 def answer_xml(call: "LiveCall") -> str:
     if call.finished or call.connected:
         return HANGUP_XML  # never leave a stranger on a silent line
-    host = urlparse(settings.public_url).netloc
+    # Keep any sub-path (e.g. https://example.com/boliboli) so the stream finds the API too
+    public = urlparse(settings.public_url.rstrip("/"))
+    host = public.netloc + public.path
     return (
         '<?xml version="1.0" encoding="UTF-8"?><Response>'
         '<Stream bidirectional="true" keepCallAlive="true" '

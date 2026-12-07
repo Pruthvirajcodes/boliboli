@@ -1,6 +1,7 @@
 import { ChevronDown, Phone } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Fragment, useEffect, useState } from "react";
+import { BASE } from "../lib/api";
 import { ago, clock, LANGUAGE_NAME, outcomeLabel, prettyPhone, telLink } from "../lib/format";
 import type { CallView, Entry, Line } from "../lib/thread";
 import type { Answer, CachedResult, CallSummary, Chip, MasterSaid, Shop } from "../lib/types";
@@ -171,7 +172,12 @@ function More({
       {recordingUrl && (
         <div>
           <p className="mb-1 font-mono text-[11px] text-ink-faint">Hear the call</p>
-          <audio controls preload="none" src={recordingUrl} className="h-9 w-full" />
+          <audio
+            controls
+            preload="none"
+            src={recordingUrl.startsWith("/") ? BASE + recordingUrl : recordingUrl}
+            className="h-9 w-full"
+          />
         </div>
       )}
       {/* A test number is private: the server sends no phone for it */}

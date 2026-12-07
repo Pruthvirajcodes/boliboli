@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, TypeAdapter
 
-from . import discovery, phone, sarvam
+from . import discovery, human, phone, sarvam
 from .limits import TokenBuckets, visitor
 from .models import (
     Language,
@@ -17,6 +17,7 @@ from .models import (
     ThreadCreate,
     ThreadCreated,
     ThreadEvent,
+    Ticket,
 )
 from .settings import settings
 from .store import Store
@@ -77,6 +78,10 @@ class Health(BaseModel):
     discovery: bool = False
     # The shops found are phoned, not just the test numbers
     dial_real_shops: bool = False
+    # A visitor may switch a new chat to real calls
+    real_calls: bool = False
+    # How many consenting test numbers a test call goes to
+    test_numbers: int = 0
 
 
 class Heard(BaseModel):
@@ -100,6 +105,8 @@ def health() -> Health:
         transcribe=bool(settings.sarvam_api_key),
         discovery=bool(settings.apify_token),
         dial_real_shops=settings.dial_real_shops,
+        real_calls=settings.real_calls,
+        test_numbers=len([e for e in settings.test_shops.split(",") if e.strip()]),
     )
 
 
@@ -120,6 +127,12 @@ async def transcribe(request: Request) -> Heard:
     return Heard(text=text, language=language)
 
 
+@app.get("/api/ticket")
+def ticket() -> Ticket:
+    """Proof of a few seconds on the page, sent back with a request for real calls."""
+    return Ticket(ticket=human.issue())
+
+
 # ---- Threads: one conversation, many turns ------------------------------------------
 
 
@@ -136,10 +149,14 @@ async def create_thread(body: ThreadCreate, request: Request) -> ThreadCreated:
     if not text:
         raise HTTPException(400, "Say or type what you need")
     _need_keys()
+    if body.real and not settings.real_calls:
+        raise HTTPException(403, "Real calls are switched off here. Try test calls.")
+    if body.real and not human.old_enough(body.ticket):
+        raise HTTPException(403, "Give it a few seconds on the page, then try again.")
     if not new_chats.take(visitor(request)):
         raise HTTPException(429, TOO_MANY)
     try:
-        return ThreadCreated(thread_id=runner.start(text).id)
+        return ThreadCreated(thread_id=runner.start(text, body.real).id)
     except Full as e:
         raise HTTPException(429, BUSY_NOW) from e
 

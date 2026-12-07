@@ -10,6 +10,9 @@
 # One port for everything: the PWA, plus the API, live events and clips behind it.
 :3000 {
 	encode zstd gzip
+	# Built for a sub-path (BASE_PATH): accept it with or without the prefix,
+	# so a proxy can pass it through and Plivo can reach the API at the root.
+	uri strip_prefix {$BASE_PATH:/}
 	@api path /api/* /ws/* /clips/* /docs /openapi.json
 	handle @api {
 		reverse_proxy {$API_UPSTREAM:api:8000}

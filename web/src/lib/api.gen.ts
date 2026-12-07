@@ -41,6 +41,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ticket
+         * @description Proof of a few seconds on the page, sent back with a request for real calls.
+         */
+        get: operations["ticket_api_ticket_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/threads": {
         parameters: {
             query?: never;
@@ -355,6 +375,16 @@ export interface components {
              * @default false
              */
             dial_real_shops: boolean;
+            /**
+             * Real Calls
+             * @default false
+             */
+            real_calls: boolean;
+            /**
+             * Test Numbers
+             * @default 0
+             */
+            test_numbers: number;
         };
         /** Heard */
         Heard: {
@@ -471,11 +501,26 @@ export interface components {
         ThreadCreate: {
             /** Text */
             text: string;
+            /**
+             * Real
+             * @default false
+             */
+            real: boolean;
+            /**
+             * Ticket
+             * @default
+             */
+            ticket: string;
         };
         /** ThreadCreated */
         ThreadCreated: {
             /** Thread Id */
             thread_id: string;
+        };
+        /** Ticket */
+        Ticket: {
+            /** Ticket */
+            ticket: string;
         };
         /**
          * TurnDone
@@ -585,6 +630,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Heard"];
+                };
+            };
+        };
+    };
+    ticket_api_ticket_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ticket"];
                 };
             };
         };

@@ -4,11 +4,14 @@ import { Ambient } from "./components/Ambient";
 import { DotGrid } from "./components/DotGrid";
 import { KeysDialog } from "./components/KeysDialog";
 import { PastCalls } from "./components/PastCalls";
+import { warmTicket } from "./lib/api";
 import { Home } from "./pages/Home";
 import { Thread } from "./pages/Thread";
 
 export default function App() {
   const [menu, setMenu] = useState(false);
+
+  useEffect(warmTicket, []);
 
   useEffect(() => {
     const open = () => setMenu(true);

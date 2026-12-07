@@ -56,7 +56,7 @@ class Shops:
         self.shops = [shop(i, source) for i in range(n)]
         self.asked = 0
 
-    async def find(self, brief: Brief) -> Found:
+    async def find(self, brief: Brief, real: bool | None = None) -> Found:
         self.asked += 1
         return Found(list(self.shops), f"Found {len(self.shops)} shops.")
 

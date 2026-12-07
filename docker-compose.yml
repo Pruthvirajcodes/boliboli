@@ -18,7 +18,13 @@ services:
     restart: unless-stopped
 
   web:
-    build: ./web
+    build:
+      context: ./web
+      args:
+        BASE_PATH: ${BASE_PATH:-/}
+        VITE_POSTHOG_KEY: ${POSTHOG_KEY:-}
+    environment:
+      BASE_PATH: ${BASE_PATH:-/}
     ports:
       - "3000:3000"
     depends_on:

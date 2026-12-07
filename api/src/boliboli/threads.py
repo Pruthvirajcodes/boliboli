@@ -58,6 +58,8 @@ class Thread:
     # The master's last message was a question the customer hasn't answered yet
     waiting: bool = False
     brief: Brief | None = None
+    # Phones the shops found on Google Maps; otherwise only the test numbers
+    real: bool = False
     # The turn in which the current request began. A thread can move on to another
     # need; an answer covers every call made for the current one.
     request_turn: int = 1
@@ -133,7 +135,7 @@ class Found:
 
 
 class Finder(Protocol):
-    async def find(self, brief: Brief) -> Found: ...
+    async def find(self, brief: Brief, real: bool | None = None) -> Found: ...
 
 
 class Dialer(Protocol):
@@ -169,10 +171,10 @@ class Runner:
     def running(self) -> int:
         return sum(1 for task in self._tasks if not task.done())
 
-    def start(self, text: str) -> Thread:
+    def start(self, text: str, real: bool = False) -> Thread:
         if self.running() >= settings.max_running_turns:
             raise Full  # before a thread exists that would never get a turn
-        thread = Thread()
+        thread = Thread(real=real or settings.dial_real_shops)
         self.threads[thread.id] = thread
         self.post(thread, text)
         return thread
@@ -429,7 +431,7 @@ class Runner:
         if more:
             if not thread.shops_left:
                 called = {r.shop.phone for r in thread.records.values()}
-                found = await self.finder.find(brief)
+                found = await self.finder.find(brief, thread.real)
                 thread.shops_left = [
                     s
                     for s in found.shops
@@ -449,7 +451,7 @@ class Runner:
                 )
                 return False
         elif not callback_turn:
-            found = await self.finder.find(brief)
+            found = await self.finder.find(brief, thread.real)
             if found.note:
                 self._say(thread, turn, "thinking", found.note)
             skip = set() if read.fresh else {c.shop.phone for c in cached}

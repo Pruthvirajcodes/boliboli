@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     # The safety switch. False: shops are still looked up, but only TEST_SHOPS are phoned.
     # True: it phones the numbers it found.
     dial_real_shops: bool = False
+    # Lets each visitor switch a new chat to real calls (after a few seconds on the page).
+    # Test calls stay the default. Needs APIFY_TOKEN to find shops.
+    allow_real_calls: bool = False
     # Consenting test numbers to phone: "+91…:hi:Comfort Stay PG:pg,+91…:kn:Sri Lakshmi PG"
     # (an optional :category limits a number to requests of that kind)
     test_shops: str = ""
@@ -48,6 +51,11 @@ class Settings(BaseSettings):
         elif not self.dial_real_shops and not self.test_shops:
             missing.append("TEST_SHOPS")
         return missing
+
+    @property
+    def real_calls(self) -> bool:
+        """A visitor may switch a chat to real calls: allowed, and shops can be found."""
+        return self.allow_real_calls and bool(self.apify_token)
 
     @property
     def ready(self) -> bool:

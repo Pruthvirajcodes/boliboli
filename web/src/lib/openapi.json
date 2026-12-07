@@ -42,6 +42,25 @@
     }
    }
   },
+  "/api/ticket": {
+   "get": {
+    "summary": "Ticket",
+    "description": "Proof of a few seconds on the page, sent back with a request for real calls.",
+    "operationId": "ticket_api_ticket_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Ticket"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/threads": {
    "post": {
     "summary": "Create Thread",
@@ -779,6 +798,16 @@
       "type": "boolean",
       "title": "Dial Real Shops",
       "default": false
+     },
+     "real_calls": {
+      "type": "boolean",
+      "title": "Real Calls",
+      "default": false
+     },
+     "test_numbers": {
+      "type": "integer",
+      "title": "Test Numbers",
+      "default": 0
      }
     },
     "type": "object",
@@ -1045,6 +1074,16 @@
      "text": {
       "type": "string",
       "title": "Text"
+     },
+     "real": {
+      "type": "boolean",
+      "title": "Real",
+      "default": false
+     },
+     "ticket": {
+      "type": "string",
+      "title": "Ticket",
+      "default": ""
      }
     },
     "type": "object",
@@ -1065,6 +1104,19 @@
      "thread_id"
     ],
     "title": "ThreadCreated"
+   },
+   "Ticket": {
+    "properties": {
+     "ticket": {
+      "type": "string",
+      "title": "Ticket"
+     }
+    },
+    "type": "object",
+    "required": [
+     "ticket"
+    ],
+    "title": "Ticket"
    },
    "TurnDone": {
     "properties": {

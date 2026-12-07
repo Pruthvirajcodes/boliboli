@@ -2,6 +2,7 @@
 and the phone all faked: no keys, no network, no calls."""
 
 import asyncio
+import time
 from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
@@ -10,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from boliboli import main, master, threads
+from boliboli import human, main, master, threads
 from boliboli.limits import TokenBuckets
 from boliboli.models import (
     Answer,
@@ -41,7 +42,7 @@ BRIEF = Brief(
 
 
 class Shops:
-    async def find(self, brief: Brief) -> Found:
+    async def find(self, brief: Brief, real: bool | None = None) -> Found:
         shops = [
             Shop(
                 id=f"s{i}",
@@ -309,3 +310,29 @@ def test_one_visitor_cannot_start_chat_after_chat(client: TestClient) -> None:
         "/api/threads", json={"text": ASK}, headers={"x-forwarded-for": "203.0.113.9"}
     )
     assert "few minutes" in r.json()["detail"]
+
+
+def test_real_calls_need_the_switch_and_a_few_seconds_on_the_page(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = {"text": ASK, "real": True}
+    r = client.post("/api/threads", json=real)
+    assert r.status_code == 403 and "switched off" in r.json()["detail"]
+
+    monkeypatch.setattr(settings, "allow_real_calls", True)
+    monkeypatch.setattr(settings, "apify_token", "x")
+    health = client.get("/api/health").json()
+    assert health["real_calls"] and health["test_numbers"] == 1
+    fresh = client.get("/api/ticket").json()["ticket"]
+    for ticket in ("", fresh):  # no ticket, or one fetched just now
+        r = client.post("/api/threads", json={**real, "ticket": ticket})
+        assert r.status_code == 403 and "few seconds" in r.json()["detail"]
+    assert main.runner.threads == {}
+
+    aged = human.issue(now=time.time() - 6)
+    thread_id = client.post("/api/threads", json={**real, "ticket": aged}).json()[
+        "thread_id"
+    ]
+    assert main.runner.threads[thread_id].real
+    test_id = client.post("/api/threads", json={"text": ASK}).json()["thread_id"]
+    assert not main.runner.threads[test_id].real

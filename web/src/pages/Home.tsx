@@ -3,8 +3,11 @@ import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { AskAnything } from "../components/AskAnything";
+import { CallMode } from "../components/CallMode";
 import { MicButton } from "../components/MicButton";
 import { TopBar } from "../components/TopBar";
+import { track } from "../lib/analytics";
+import { rememberedMode, rememberMode } from "../lib/callMode";
 import { api, KEYS_NOT_SET, keysMissing, tooBusy } from "../lib/api";
 import { pulseFrom, setActive } from "../lib/pulse";
 import { useSpeech } from "../lib/speech";
@@ -24,11 +27,18 @@ export function Home() {
   const [error, setError] = useState<string | null>(null);
   const [example, setExample] = useState(0);
   const [server, setServer] = useState(false); // the API can transcribe (Sarvam)
+  const [realAllowed, setRealAllowed] = useState(false); // visitors may switch on real calls
+  const [testNumbers, setTestNumbers] = useState(0);
+  const [real, setReal] = useState(rememberedMode);
   const timers = useRef<number[]>([]);
 
   useEffect(() => {
     api.health().then(
-      (h) => setServer(h.transcribe ?? false),
+      (h) => {
+        setServer(h.transcribe ?? false);
+        setRealAllowed(h.real_calls ?? false);
+        setTestNumbers(h.test_numbers ?? 0);
+      },
       () => setServer(false),
     );
   }, []);
@@ -70,6 +80,13 @@ export function Home() {
 
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
 
+  const realCalls = realAllowed && real;
+  const switchMode = (on: boolean) => {
+    track(on ? "real_calls_on" : "real_calls_off");
+    setReal(on);
+    rememberMode(on);
+  };
+
   // The dot field is on only while something is happening.
   useEffect(() => {
     setActive("home", listening || request !== null);
@@ -87,7 +104,8 @@ export function Home() {
     if (!request) return;
     const t = setTimeout(async () => {
       try {
-        const { thread_id } = await api.createThread(request);
+        const { thread_id } = await api.createThread(request, realCalls);
+        track("request_sent", { real: realCalls, text: request });
         navigate(`/t/${thread_id}`);
       } catch (e) {
         setError(
@@ -99,7 +117,7 @@ export function Home() {
       }
     }, CANCEL_WINDOW_MS);
     return () => clearTimeout(t);
-  }, [request, navigate]);
+  }, [request, navigate, realCalls]);
 
   const onMic = speech.listening
     ? speech.stop
@@ -135,7 +153,14 @@ export function Home() {
               </h1>
               <div className="flex flex-1 flex-col items-center justify-center gap-5">
                 <Countdown ms={CANCEL_WINDOW_MS} />
-                <p className="text-lg font-semibold">Calling shops for you</p>
+                <div className="text-center">
+                  <p className="text-lg font-semibold">Calling shops for you</p>
+                  {realAllowed && (
+                    <p className="mt-1 text-sm text-ink-soft">
+                      {realCalls ? "Real shops from Google Maps" : "Test numbers only"}
+                    </p>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => setRequest(null)}
@@ -192,6 +217,10 @@ export function Home() {
           </p>
         )}
       </main>
+
+      {realAllowed && !request && (
+        <CallMode real={real} testNumbers={testNumbers} onChange={switchMode} />
+      )}
 
       {!request && (
         <footer className="relative flex items-center justify-center pt-6">

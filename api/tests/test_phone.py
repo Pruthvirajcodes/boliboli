@@ -408,3 +408,14 @@ async def test_a_call_nobody_answers_stops_ringing_when_we_give_up(
     assert plivo.deleted == [
         f"https://api.plivo.com/v1/Account/{settings.plivo_auth_id}/Request/req-2/"
     ]
+
+
+def test_the_audio_stream_keeps_the_public_urls_sub_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "public_url", "https://example.com/boliboli/")
+    call = live_call(Thread())
+    xml = phone.answer_xml(call)
+    assert (
+        f"wss://example.com/boliboli/ws/telephony/{call.call_id}/{call.nonce}<" in xml
+    )

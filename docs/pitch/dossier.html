@@ -1,0 +1,808 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>BoliBoli — Product Dossier</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,500;0,8..60,600;0,8..60,700;1,8..60,400&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      @page {
+        size: A4;
+        margin: 16mm 19mm 17mm 19mm;
+        @top-left {
+          content: "BoliBoli";
+          font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+          font-size: 7.5pt;
+          color: #78756e;
+          letter-spacing: 0.01em;
+        }
+        @top-right {
+          content: "Scaler × Wispr Flow · Round 2";
+          font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+          font-size: 7.5pt;
+          color: #78756e;
+        }
+        @bottom-left {
+          content: "github.com/Pruthvirajcodes/boliboli";
+          font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+          font-size: 7.5pt;
+          color: #78756e;
+        }
+        @bottom-right {
+          content: counter(page) " / " counter(pages);
+          font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+          font-size: 7.5pt;
+          color: #78756e;
+        }
+      }
+
+      @page :first {
+        margin-top: 15mm;
+        @top-left {
+          content: none;
+        }
+        @top-right {
+          content: none;
+        }
+      }
+
+      :root {
+        --ink: #1b1a18;
+        --body: #2b2926;
+        --muted: #615e57;
+        --line: #e4e1da;
+        --line-strong: #cfc9be;
+        --accent: #1d4ed8;
+        --accent-bg: #f4f7fe;
+        --sand: #faf9f6;
+        --green: #166534;
+        --green-bg: #eef7f1;
+        --amber: #854d0e;
+        --amber-bg: #fef9e7;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+
+      body {
+        margin: 0;
+        padding: 0;
+        background: #ffffff;
+        color: var(--body);
+        font-family: "Source Serif 4", Georgia, "Times New Roman", serif;
+        font-size: 9.6pt;
+        line-height: 1.48;
+        font-optical-sizing: auto;
+      }
+
+      /* Title block */
+      header.doc-header {
+        padding-bottom: 8.5pt;
+        margin-bottom: 11pt;
+        border-bottom: 1.2pt solid var(--ink);
+      }
+
+      .doc-title {
+        margin: 0 0 3.5pt 0;
+        font-family: "Source Serif 4", Georgia, serif;
+        font-size: 25pt;
+        font-weight: 700;
+        line-height: 1.05;
+        letter-spacing: -0.02em;
+        color: var(--ink);
+      }
+
+      .doc-tagline {
+        margin: 0 0 7pt 0;
+        font-family: "Source Serif 4", Georgia, serif;
+        font-size: 11.4pt;
+        font-weight: 400;
+        line-height: 1.34;
+        color: #3f3d38;
+      }
+
+      .doc-byline {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 10pt;
+        font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+        font-size: 7.7pt;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+
+      .doc-byline a {
+        color: var(--accent);
+        text-decoration: none;
+      }
+
+      /* Headings */
+      h2 {
+        margin: 13pt 0 4.5pt 0;
+        font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+        font-size: 10.9pt;
+        font-weight: 700;
+        letter-spacing: -0.015em;
+        color: var(--ink);
+        break-after: avoid;
+        page-break-after: avoid;
+      }
+
+      h2.first-section,
+      section.page-start > h2 {
+        margin-top: 0;
+      }
+
+      p {
+        margin: 0 0 6pt 0;
+        orphans: 3;
+        widows: 3;
+      }
+
+      p:last-child {
+        margin-bottom: 0;
+      }
+
+      strong {
+        font-weight: 600;
+        color: var(--ink);
+      }
+
+      a {
+        color: var(--accent);
+        text-decoration: none;
+      }
+
+      code {
+        font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 7.9pt;
+        background: #f3f2ee;
+        padding: 0.4pt 2.6pt;
+        border-radius: 2.5pt;
+        color: #1f2937;
+      }
+
+      ul,
+      ol {
+        margin: 0 0 6.5pt 0;
+        padding-left: 14.5pt;
+      }
+
+      li {
+        margin-bottom: 2.8pt;
+      }
+
+      li:last-child {
+        margin-bottom: 0;
+      }
+
+      .keep-together {
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+
+      .page-start {
+        break-before: page;
+        page-break-before: always;
+      }
+
+      /* Worked example box */
+      .example-box {
+        margin: 8pt 0 0 0;
+        padding: 8.5pt 11pt;
+        background: var(--sand);
+        border: 0.75pt solid var(--line);
+        border-left: 2.4pt solid var(--accent);
+        border-radius: 4pt;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+
+      .example-kicker {
+        font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+        font-size: 7.3pt;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--accent);
+        margin-bottom: 5pt;
+      }
+
+      .step-row {
+        display: grid;
+        grid-template-columns: 68pt 1fr;
+        gap: 7pt;
+        padding: 3.5pt 0;
+        border-top: 0.5pt solid var(--line);
+      }
+
+      .step-row:first-of-type {
+        border-top: none;
+        padding-top: 0;
+      }
+
+      .step-row:last-of-type {
+        padding-bottom: 0;
+      }
+
+      .step-label {
+        font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+        font-size: 7.8pt;
+        font-weight: 600;
+        color: var(--ink);
+        padding-top: 1pt;
+      }
+
+      .step-body {
+        font-size: 9pt;
+        line-height: 1.42;
+      }
+
+      .shop-list {
+        margin: 2.5pt 0 0 0;
+        padding-left: 12pt;
+      }
+
+      .shop-list li {
+        margin-bottom: 2pt;
+      }
+
+      .chip {
+        display: inline-block;
+        font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+        font-size: 7pt;
+        font-weight: 600;
+        padding: 0.5pt 4pt;
+        border-radius: 2.5pt;
+        vertical-align: baseline;
+        margin-left: 2.5pt;
+      }
+
+      .chip-green {
+        background: var(--green-bg);
+        color: var(--green);
+      }
+
+      .chip-amber {
+        background: var(--amber-bg);
+        color: var(--amber);
+      }
+
+      .chip-blue {
+        background: var(--accent-bg);
+        color: var(--accent);
+      }
+
+      /* Diagram */
+      figure.diagram {
+        margin: 4pt 0 7pt 0;
+        padding: 5.5pt;
+        background: #ffffff;
+        border: 0.75pt solid var(--line);
+        border-radius: 5pt;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+
+      figure.diagram img {
+        display: block;
+        max-width: 100%;
+        max-height: 82mm;
+        width: auto;
+        height: auto;
+        margin: 0 auto;
+        border-radius: 3pt;
+      }
+
+      figure.diagram figcaption {
+        margin-top: 4pt;
+        font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+        font-size: 7.5pt;
+        line-height: 1.36;
+        color: var(--muted);
+        text-align: center;
+      }
+
+      /* Steps list for text walkthrough */
+      .flow-list {
+        margin: 4pt 0 7pt 0;
+        padding-left: 15pt;
+      }
+
+      .flow-list li {
+        margin-bottom: 3.5pt;
+      }
+
+      /* Callout box */
+      .callout {
+        margin: 6pt 0 8pt 0;
+        padding: 7.5pt 10pt;
+        background: var(--accent-bg);
+        border: 0.75pt solid #dbe5fb;
+        border-radius: 4pt;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+
+      .callout-title {
+        font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+        font-size: 8.1pt;
+        font-weight: 700;
+        color: var(--ink);
+        margin-bottom: 3pt;
+      }
+
+      .callout p {
+        font-size: 9pt;
+        line-height: 1.44;
+        margin-bottom: 4pt;
+      }
+
+      .callout p:last-child {
+        margin-bottom: 0;
+      }
+
+      /* Tables */
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 5pt 0 8pt 0;
+        font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+        font-size: 8pt;
+        line-height: 1.4;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+
+      thead th {
+        text-align: left;
+        font-weight: 600;
+        color: var(--ink);
+        padding: 4.8pt 6pt;
+        border-top: 1pt solid var(--ink);
+        border-bottom: 0.75pt solid var(--line-strong);
+        background: var(--sand);
+      }
+
+      tbody td {
+        vertical-align: top;
+        padding: 4.8pt 6pt;
+        border-bottom: 0.5pt solid var(--line);
+        color: var(--body);
+      }
+
+      tbody tr {
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+
+      tbody tr:last-child td {
+        border-bottom: 0.9pt solid var(--line-strong);
+      }
+
+      td.col-key {
+        font-weight: 600;
+        color: var(--ink);
+      }
+
+      /* Two-column built vs next grid */
+      .two-col {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 9pt;
+        margin: 6pt 0 10pt 0;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+
+      .panel {
+        padding: 8.5pt 10pt;
+        border: 0.75pt solid var(--line);
+        border-radius: 4pt;
+        background: #ffffff;
+      }
+
+      .panel.built {
+        background: #fbfdfb;
+        border-color: #d3e5d8;
+      }
+
+      .panel.next {
+        background: var(--sand);
+      }
+
+      .panel-head {
+        font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+        font-size: 8.4pt;
+        font-weight: 700;
+        margin-bottom: 5pt;
+        color: var(--ink);
+        display: flex;
+        align-items: center;
+        gap: 5pt;
+      }
+
+      .dot {
+        display: inline-block;
+        width: 5.5pt;
+        height: 5.5pt;
+        border-radius: 50%;
+      }
+
+      .dot-green {
+        background: var(--green);
+      }
+
+      .dot-amber {
+        background: #b45309;
+      }
+
+      .panel ul {
+        margin: 0;
+        padding-left: 12pt;
+        font-size: 8.9pt;
+        line-height: 1.42;
+      }
+
+      .panel li {
+        margin-bottom: 3.5pt;
+      }
+
+      /* Run commands box */
+      .cmd-box {
+        margin: 6pt 0 2pt 0;
+        padding: 8pt 10pt;
+        background: var(--sand);
+        border: 0.75pt solid var(--line);
+        border-radius: 4pt;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+
+      .cmd-grid {
+        display: grid;
+        grid-template-columns: 118pt 1fr;
+        gap: 5pt 9pt;
+        font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+        font-size: 8.1pt;
+        line-height: 1.4;
+      }
+
+      .cmd-label {
+        font-weight: 600;
+        color: var(--ink);
+      }
+
+      .cmd-val code {
+        font-size: 7.6pt;
+        background: #eceae4;
+      }
+
+      .stack-strip {
+        margin: 5pt 0 0 0;
+        padding: 6pt 8.5pt;
+        background: var(--sand);
+        border: 0.75pt solid var(--line);
+        border-radius: 4pt;
+        font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+        font-size: 7.9pt;
+        line-height: 1.44;
+        color: var(--body);
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+
+      .small-note {
+        font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+        font-size: 7.3pt;
+        line-height: 1.32;
+        color: var(--muted);
+        font-weight: 400;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="doc-header">
+      <h1 class="doc-title">BoliBoli</h1>
+      <p class="doc-tagline">
+        Say what you need out loud, and skip calling ten local shops yourself.
+      </p>
+      <div class="doc-byline">
+        <span>Team Alpoge · Scaler × Wispr Flow, Round 2 · November 2026</span>
+        <span>
+          <a href="https://github.com/Pruthvirajcodes/boliboli">github.com/Pruthvirajcodes/boliboli</a>
+        </span>
+      </div>
+    </header>
+
+    <h2 class="first-section">The problem</h2>
+    <p>
+      Most local shops in India do not put prices, stock, or opening hours online. If you need a
+      single-room PG in HSR Layout, a strip of Dolo 650 at 9 pm, someone to clean a 2BHK tomorrow,
+      or a Class 8 maths tutor nearby, Google Maps gives you phone numbers and old photos. It cannot
+      tell you who has it today or what they charge.
+    </p>
+    <p>
+      So you call five or ten places, say the same thing each time, and run into missed calls and
+      wrong numbers. If you moved to Bengaluru, Chennai, Mumbai, or Hyderabad for work or college,
+      you often do it in a language you barely speak.
+    </p>
+    <p>
+      Voice is the main way to use BoliBoli, on both ends. You say one sentence in your language.
+      The shopkeeper just answers the phone, which is how they already work. Nothing gets installed
+      at the shop.
+    </p>
+
+    <h2>What BoliBoli does</h2>
+    <p>
+      You open a chat, say what you need in any Indian language (or type it), and a master agent
+      makes the calls. If a shop will surely ask something you didn't mention, like single or
+      sharing, it asks you first. You can also just say "just call".
+    </p>
+    <p>
+      Calls go out a few at a time in the city's language, and switch if the shopkeeper prefers
+      another one. You watch live transcripts in the shop's language with English underneath, and
+      you can stop at any time. Every call is recorded, so you can replay a price on a noisy line
+      where <em>chaudah hazaar</em> (14,000) and <em>chalis hazaar</em> (40,000) sound alike.
+    </p>
+    <p>
+      BoliBoli doesn't haggle unless you ask. Then it tries one polite "what's the lowest you can
+      do?" and never names a number. It mentions your budget only when it matters, like rent, and
+      never for medicine with a printed MRP.
+    </p>
+
+    <div class="example-box">
+      <div class="example-kicker">An example request</div>
+      <div class="step-row">
+        <div class="step-label">You speak</div>
+        <div class="step-body">"HSR mein single room PG, 14k tak chahiye."</div>
+      </div>
+      <div class="step-row">
+        <div class="step-label">Quick check</div>
+        <div class="step-body">
+          The agent asks: "With food, and when do you move in?" You say: "With food, from the 1st."
+        </div>
+      </div>
+      <div class="step-row">
+        <div class="step-label">Round 1</div>
+        <div class="step-body">
+          It finds PGs on Google Maps and calls three at once, opening in Kannada.
+          <ul class="shop-list">
+            <li>
+              <strong>Shop 1 (Kannada):</strong> ₹12,500 a month, 2 months deposit, electricity
+              extra. <span class="chip chip-green">₹12,500 / month</span>
+            </li>
+            <li>
+              <strong>Shop 2 (switches to Hindi):</strong> the owner is out, call after 5 pm.
+              <span class="chip chip-amber">Call back after 5 pm</span>
+            </li>
+            <li>
+              <strong>Shop 3 (Tamil):</strong> asks "veg only?" The agent says it will check and
+              call back in 2 minutes, then asks you. <span class="chip chip-blue">Needs info</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+      <div class="step-row">
+        <div class="step-label">Answer</div>
+        <div class="step-body">
+          You say "veg is fine". It calls Shop 3 back, then sums up all three with each call's
+          recording. Say "try other shops" to keep going.
+        </div>
+      </div>
+    </div>
+
+    <h2>How it works</h2>
+    <ol class="flow-list">
+      <li>
+        <strong>Hearing you.</strong> Sarvam Saaras v3 turns your voice into text, in any Indian
+        language.
+      </li>
+      <li>
+        <strong>Planning.</strong> Sarvam's <code>sarvam-105b-conversations</code> model reads your
+        request with a playbook of 100 everyday situations, from medicine to rent to tuition. It
+        decides what to ask you, then writes the brief every call follows. Plain Python rules check
+        each decision, so a bad model reply can't stall a chat.
+      </li>
+      <li>
+        <strong>Reusing or finding.</strong> If someone asked the same thing in the same area in
+        the last 7 days, you get that answer at once, marked "Verified 2 days ago". Otherwise it
+        finds up to 10 open shops on Google Maps through Apify.
+      </li>
+      <li>
+        <strong>Calling.</strong> About 3 calls per round go out over Plivo through a Pipecat
+        pipeline. Saaras listens and detects the language, the model writes short replies, and
+        Sarvam Bulbul v3 speaks them. Calls open in the city's language (Kannada in Bengaluru, Tamil
+        in Chennai, Hindi by default, 11 in all), last at most 150 seconds, and are recorded.
+      </li>
+      <li>
+        <strong>Wrapping up.</strong> Each call ends with an outcome: answered, call back later,
+        owner not in, not available, needs your answer, wrong number, busy, or no answer. An AI
+        reads the call and writes a one-line headline, a few plain lines, and a label like a price
+        or a slot. Then the master agent finishes, tries more shops, or calls one back, up to 4
+        rounds and about 12 calls.
+      </li>
+    </ol>
+    <div class="stack-strip">
+      <strong>Stack:</strong> React 19, TypeScript, Vite+ and Tailwind · Python 3.13, FastAPI and
+      Pipecat 1.17 · Sarvam (Saaras v3, Bulbul v3, <code>sarvam-105b-conversations</code>) · Plivo
+      · Apify Google Maps scraper · SQLite · Docker Compose
+    </div>
+
+    <h2>Who it is for and how many</h2>
+    <p>Anyone who needs a real answer from a local shop and doesn't want to spend an evening on the phone. We see four groups hit this most:</p>
+    <ul>
+      <li>Students and young workers in a city whose language they don't speak.</li>
+      <li>Working families checking a medicine, a cleaner, or a tutor during office hours.</li>
+      <li>Parents and older people who would rather speak than search maps and dial ten numbers.</li>
+      <li>Anyone on a one-off errand in an unfamiliar part of town, like comparing labs or movers.</li>
+    </ul>
+    <div class="callout">
+      <div class="callout-title">How many (our own rough numbers, not survey data)</div>
+      <p>
+        We assume about 150 million adults with smartphones live in India's 15 biggest job and
+        college cities. If 15% are students, movers, or renters, that is
+        <strong>20 to 25 million people</strong> who run into this every month. If 40% phone a
+        local chemist, repairer, tutor, or cleaner a couple of times a month, that is about
+        <strong>60 million</strong>.
+      </p>
+    </div>
+
+    <div class="keep-together">
+      <h2>What we depend on and what could go wrong</h2>
+      <p>
+        We depend on four services. Each sits in its own part of the code, so we can swap it if it
+        gets expensive or goes down.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 18%">Service</th>
+            <th style="width: 24%">What it does</th>
+            <th style="width: 27%">Risk</th>
+            <th style="width: 31%">Our fallback</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="col-key">Sarvam</td>
+            <td>Speech, both agents, and call summaries.</td>
+            <td>One vendor for speech and AI, so an outage hits every call.</td>
+            <td>Pipecat supports other providers (Deepgram, ElevenLabs, OpenAI, Gemini); our rules cover bad replies.</td>
+          </tr>
+          <tr>
+            <td class="col-key">Plivo</td>
+            <td>Indian phone calls with live audio.</td>
+            <td>Rates or caller-ID rules could change.</td>
+            <td>Another Indian provider like Exotel or Vobiz plugs into the same dialer.</td>
+          </tr>
+          <tr>
+            <td class="col-key">Apify</td>
+            <td>Finds shops and numbers on Google Maps.</td>
+            <td>Scrapers can break or get pricier.</td>
+            <td>Lookups are cached for a day; we can switch to the Google Places API.</td>
+          </tr>
+          <tr>
+            <td class="col-key">Pipecat, SQLite</td>
+            <td>Call audio and storage.</td>
+            <td>Updates can break; SQLite won't scale past one server.</td>
+            <td>Pipecat is pinned at 1.17.0; storage lives in one file we can move to Postgres.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>What a search costs</h2>
+    <p>
+      A typical request is one round of 3 calls of about 90 seconds each. At Plivo's ₹0.38 a minute,
+      that is about <strong>₹1.70</strong>. A fresh Google Maps lookup of 10 shops costs about
+      <strong>₹3.40</strong> and is reused for a day. With a few rupees of Sarvam on top, a request
+      costs <strong>₹6 to ₹9</strong>, or ₹3 to ₹5 if the area was already looked up that day. Two
+      rounds come to about ₹9 to ₹15. An answer reused from the last 7 days costs nothing.
+    </p>
+
+    <h2>Launch plan</h2>
+    <p>
+      We think this grows one neighbourhood at a time, because answers get reused when many people
+      ask about the same area. So we would start where it hurts most: Bengaluru's student and
+      new-joiner areas (HSR Layout, Koramangala, Indiranagar, BTM Layout), with the two calls
+      people hate most, finding a PG and checking a pharmacy or home service. We would share the
+      link in college WhatsApp groups and flatmate communities. It opens in a browser, so there is
+      nothing to install.
+    </p>
+    <p>
+      Three real PG quotes with recordings are worth forwarding to a roommate, and we want to make
+      that a one-tap share. Once people in Bengaluru come back every week, we would go to Mumbai and
+      Hyderabad next, since the opening languages for those cities already work. We would keep
+      early use free, then try small call packs, plus a free page where shops post their own rates
+      and get fewer calls.
+    </p>
+
+    <h2>Responsible calling</h2>
+    <p>What the code already does:</p>
+    <ul>
+      <li>Every call opens by saying it is recorded, in the shop's language.</li>
+      <li>
+        Shops from Google Maps are dialled only when <code>DIAL_REAL_SHOPS=true</code>. Otherwise
+        we call only consenting test numbers, which visitors never see.
+      </li>
+      <li>
+        We never ask the same number the same thing twice in 24 hours, and we don't redial busy or
+        switched-off numbers.
+      </li>
+      <li>
+        A call stops at 150 seconds and a request at about 12 calls. Only 2 searches run at once,
+        and Stop hangs up right away.
+      </li>
+    </ul>
+    <p>
+      Before we call real businesses at scale, we will follow TRAI's rules on automated calls, with
+      registered caller ID and an opt-out list for shops.
+    </p>
+
+    <div class="keep-together">
+      <h2>Built today and planned next</h2>
+      <p>
+        The team has tested BoliBoli on real phone calls. Every push runs the backend's lint, type
+        checks, and about 300 tests, then boots the app with <code>docker compose up</code> and
+        checks it on port 3000.
+      </p>
+      <div class="two-col">
+        <div class="panel built">
+          <div class="panel-head"><span class="dot dot-green"></span>Built and working today</div>
+          <ul>
+            <li>Voice requests in any Indian language, in one chat with New chat, past chats, and Stop.</li>
+            <li>The master agent, its 100-situation playbook, and up-front questions.</li>
+            <li>Google Maps lookup, 7-day answer reuse, and the real-shop switch.</li>
+            <li>Calls in rounds across 11 languages, with live transcripts, outcomes, summaries, callbacks, and recordings.</li>
+          </ul>
+        </div>
+        <div class="panel next">
+          <div class="panel-head"><span class="dot dot-amber"></span>What we want to build next</div>
+          <ul>
+            <li>Call a shop back at the time it gave ("after 5 pm"). Today we note the time.</li>
+            <li>One-tap WhatsApp summaries with the recordings.</li>
+            <li>A page for shops to post their rates or opt out of calls.</li>
+            <li>Provider failover, Postgres, and user accounts for a public launch.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="keep-together">
+      <h2>Running it yourself</h2>
+      <p>
+        Try it live at
+        <a href="https://pruthvii.com/wispr-scaler-hackathon">pruthvii.com/wispr-scaler-hackathon</a>,
+        or run it yourself. It starts without any keys and shows a small notice pointing to the live
+        version.
+      </p>
+      <div class="cmd-box">
+        <div class="cmd-grid">
+          <div class="cmd-label">Start (no keys)</div>
+          <div class="cmd-val"><code>docker compose up</code>, then open <code>http://localhost:3000</code></div>
+          <div class="cmd-label">Live calls</div>
+          <div class="cmd-val">
+            <code>cp .env.example .env</code>, then add <code>SARVAM_API_KEY</code>, the Plivo keys,
+            <code>PUBLIC_URL</code>, and <code>TEST_SHOPS</code> (or <code>APIFY_TOKEN</code> with
+            <code>DIAL_REAL_SHOPS=true</code>)
+          </div>
+          <div class="cmd-label">Tests</div>
+          <div class="cmd-val"><code>cd api &amp;&amp; uv run pytest</code></div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

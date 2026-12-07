@@ -1,0 +1,16 @@
+{
+	// Serves pruthvii.com/wispr-scaler-hackathon from BoliBoli on the netcup server.
+	// The rest of pruthvii.com stays on its own Worker; these routes take precedence.
+	"name": "boliboli-pruthvii-route",
+	"main": "worker.ts",
+	"compatibility_date": "2026-11-01",
+	"routes": [
+		{ "pattern": "pruthvii.com/wispr-scaler-hackathon", "zone_name": "pruthvii.com" },
+		{ "pattern": "pruthvii.com/wispr-scaler-hackathon/*", "zone_name": "pruthvii.com" }
+	],
+	// The app on the netcup server, reached privately through the boliboli-netcup tunnel
+	"vpc_services": [{ "binding": "BOLIBOLI", "service_id": "01a22d72-089e-7e12-b409-7111a2a50464", "remote": true }],
+	// PostHog project key (public by design: it can only send events)
+	"vars": { "POSTHOG_KEY": "phc_c2NvYG8WGxpLVihu0JM2RvyZfOfiLJQgliV6fu7faBg" },
+	"observability": { "enabled": true }
+}

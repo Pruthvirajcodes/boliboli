@@ -211,3 +211,14 @@ def test_a_place_inside_the_search_term_is_said_only_once() -> None:
     assert discovery.what_to_search(brief) == "pharmacy"
     plain = BRIEF.model_copy(update={"call": "pharmacy", "area": "Indiranagar"})
     assert discovery.query_key(brief) == discovery.query_key(plain)
+
+
+@pytest.mark.anyio
+async def test_a_chat_switched_to_real_calls_dials_the_shops_found(
+    maps: list[Brief], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "dial_real_shops", False)
+    found = await MapsFinder(FakeStore()).find(BRIEF, real=True)
+    assert [s.phone for s in found.shops] == ["+919845000001", "+919845000002"]
+    found = await MapsFinder(FakeStore()).find(BRIEF, real=False)
+    assert {s.source for s in found.shops} == {"test"}

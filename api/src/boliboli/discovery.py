@@ -222,11 +222,13 @@ class MapsFinder:
         self.store.save_places(key, items)
         return items
 
-    async def find(self, brief: Brief) -> Found:
+    async def find(self, brief: Brief, real: bool | None = None) -> Found:
+        """real: phone the shops found (None: the server's DIAL_REAL_SHOPS)."""
+        real = settings.dial_real_shops if real is None else real
         tests = test_shops(brief)
         where = brief.area or brief.city
         if not settings.apify_token:
-            if settings.dial_real_shops:
+            if real:
                 return Found(
                     [], "I can't look shops up here, so there is nobody to call."
                 )
@@ -235,7 +237,7 @@ class MapsFinder:
             found = parse_places(await self.places(brief), brief)
         except (aiohttp.ClientError, TimeoutError, ValueError) as e:
             log.warning("Google Maps lookup failed: %s", type(e).__name__)
-            if settings.dial_real_shops:
+            if real:
                 return Found(
                     [], f"I couldn't look up {brief.call} places near {where} just now."
                 )
@@ -245,7 +247,7 @@ class MapsFinder:
                 "Calling the test numbers.",
             )
         count = f"Found {len(found)} {brief.call} places near {where} on Google Maps."
-        if not settings.dial_real_shops:
+        if not real:
             # The safety switch: nothing found on the map is ever returned for dialling
             return Found(tests, f"{count} Test mode: calling the test numbers instead.")
         if not found:

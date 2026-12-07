@@ -93,6 +93,14 @@ class CallSummary(BaseModel):
 
 class ThreadCreate(BaseModel):
     text: str
+    # Phone the shops found on Google Maps, not the test numbers
+    real: bool = False
+    # From /api/ticket: needed for real calls, and only once it is a few seconds old
+    ticket: str = ""
+
+
+class Ticket(BaseModel):
+    ticket: str
 
 
 class ThreadCreated(BaseModel):

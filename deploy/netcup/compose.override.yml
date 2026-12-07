@@ -1,0 +1,12 @@
+# Server-only: nothing is published on the server's IP. A Cloudflare Tunnel connects out,
+# and the pruthvii.com Worker reaches the app through it (Workers VPC service "web:3000").
+services:
+  web:
+    ports: !reset []
+  tunnel:
+    image: cloudflare/cloudflared:2026.11.2
+    command: tunnel --no-autoupdate run
+    env_file: .tunnel.env # TUNNEL_TOKEN=… for the boliboli-netcup tunnel
+    depends_on:
+      - web
+    restart: unless-stopped
